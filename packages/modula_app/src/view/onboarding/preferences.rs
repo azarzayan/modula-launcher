@@ -1,0 +1,115 @@
+use freya::prelude::*;
+
+use crate::components::{IconType, toggle};
+use crate::hooks::{use_dispatch, use_onboarding_selection, use_settings_snapshot};
+use crate::i18n::t;
+use crate::routes::Route;
+use crate::theme::{colors, text_size};
+use crate::view::app::settings::appearance_picker::{section, style_picker, theme_mode_picker};
+use crate::view::app::settings::settings_row;
+use crate::view::onboarding::{
+    onboarding_dense, onboarding_nav, onboarding_page, onboarding_stage, step_heading,
+};
+
+#[derive(PartialEq)]
+pub struct OnboardingPreferences;
+
+impl Component for OnboardingPreferences {
+    fn render(&self) -> impl IntoElement {
+        let settings = use_settings_snapshot().settings;
+        let dispatch = use_dispatch();
+        let mut reduce_motion = use_onboarding_selection().reduce_motion;
+
+        let animations_on = use_state({
+            let v = settings.animations_enabled;
+            move || v
+        });
+        use_side_effect(move || {
+            reduce_motion.set_if_modified(!*animations_on.read());
+        });
+
+        let parallax_on = use_state({
+            let v = settings.dynamic_background_enabled;
+            move || v
+        });
+
+        let mut first = use_state(|| true);
+        let persist = dispatch.clone();
+        use_side_effect(move || {
+            let parallax = *parallax_on.read();
+            let animations = *animations_on.read();
+            if *first.peek() {
+                first.set(false);
+                return;
+            }
+            persist.edit_settings(|settings| {
+                settings.dynamic_background_enabled = parallax;
+                settings.animations_enabled = animations;
+            });
+        });
+
+        let dense = onboarding_dense();
+
+        let content = rect()
+            .vertical()
+            .width(Size::fill())
+            .spacing(if dense { 12. } else { 18. })
+            // Short windows keep just the title so Style and Theme both fit before scrolling
+            .child(if dense {
+                label()
+                    .text(t("modula.onboarding.preferences.title"))
+                    .font_size(text_size(24.))
+                    .font_weight(FontWeight::BOLD)
+                    .color(colors::fg_primary())
+                    .into_element()
+            } else {
+                step_heading(
+                    t("modula.onboarding.preferences.title"),
+                    t("modula.onboarding.preferences.subtitle"),
+                )
+                .into_element()
+            })
+            .child(section(
+                t("modula.onboarding.preferences.theme"),
+                theme_mode_picker(&settings.theme, &dispatch),
+            ))
+            .child(section(
+                t("modula.onboarding.preferences.style"),
+                style_picker(&settings.theme, dense, false),
+            ))
+            .child(section(
+                t("modula.onboarding.preferences.motion"),
+                rect()
+                    .vertical()
+                    .width(Size::fill())
+                    .spacing(6.)
+                    .child(settings_row(
+                        IconType::Play,
+                        t("modula.onboarding.preferences.animations.title"),
+                        t("modula.onboarding.preferences.animations.description"),
+                        toggle(animations_on),
+                    ))
+                    .child(settings_row(
+                        IconType::Eye,
+                        t("modula.onboarding.preferences.parallax.title"),
+                        t("modula.onboarding.preferences.parallax.description"),
+                        toggle(parallax_on),
+                    )),
+            ))
+            .into_element();
+
+        onboarding_page(
+            onboarding_stage(
+                IconType::Brush01,
+                t("modula.onboarding.stage.preferences.title"),
+                t("modula.onboarding.stage.preferences.subtitle"),
+            ),
+            content,
+            onboarding_nav(
+                Some(Route::OnboardingSmartTune {}),
+                Route::OnboardingBackground {},
+                true,
+            ),
+        )
+    }
+}

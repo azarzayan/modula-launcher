@@ -1,0 +1,7 @@
+/target
+/packages/*/target/
+/dist
+.DS_Store
+/.idea
+
+/packages/modula_app/icons/generated/

@@ -1,0 +1,14 @@
+{
+  "name": "Modula Daylight",
+  "colors": {
+    "light": true,
+    "page": "#F1F6F3",
+    "page_elevated": "#F8FBFA",
+    "card": "#FFFFFF",
+    "component": "#E5EFE9",
+    "border": "#0E291C1F",
+    "text": "#0E1512",
+    "text_secondary": "#4E6158",
+    "accent": "#129E4B"
+  }
+}

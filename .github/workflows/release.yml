@@ -1,0 +1,179 @@
+name: Release Installers
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-windows:
+    name: Windows Installer (NSIS .exe)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-packager
+        uses: taiki-e/install-action@cargo-packager
+
+      - name: Build Windows release binary & NSIS installer
+        shell: pwsh
+        env:
+          MODULA_GITHUB_REPO: ${{ github.repository }}
+          MODULA_SENTRY_DSN: ${{ secrets.MODULA_SENTRY_DSN }}
+          MODULA_UPDATER_PUBKEY: ${{ secrets.MODULA_UPDATER_PUBKEY }}
+          MODULA_MICROSOFT_CLIENT_ID: ${{ secrets.MODULA_MICROSOFT_CLIENT_ID }}
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
+        run: |
+          cargo build --release -p modula_app
+          cargo packager --release --packages modula_app --formats nsis --out-dir dist --binaries-dir target/release
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: modula-windows-x64
+          path: |
+            dist/*.exe
+            dist/*.sig
+
+  build-linux:
+    name: Linux Installers (.deb & .AppImage)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libasound2-dev \
+            libdbus-1-dev \
+            libdecor-0-dev \
+            libegl1-mesa-dev \
+            libfontconfig1-dev \
+            libgl1-mesa-dev \
+            libgtk-3-dev \
+            libssl-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libxkbcommon-x11-0 \
+            desktop-file-utils \
+            file \
+            patchelf \
+            squashfs-tools
+
+      - name: Install cargo-packager
+        uses: taiki-e/install-action@cargo-packager
+
+      - name: Build Linux release binary & installers (.deb & .AppImage)
+        env:
+          MODULA_GITHUB_REPO: ${{ github.repository }}
+          MODULA_SENTRY_DSN: ${{ secrets.MODULA_SENTRY_DSN }}
+          MODULA_UPDATER_PUBKEY: ${{ secrets.MODULA_UPDATER_PUBKEY }}
+          MODULA_MICROSOFT_CLIENT_ID: ${{ secrets.MODULA_MICROSOFT_CLIENT_ID }}
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
+        run: |
+          cargo build --release -p modula_app
+          cargo packager --release --packages modula_app --formats deb,appimage --out-dir dist --binaries-dir target/release
+
+      - name: Upload Linux installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: modula-linux-x64
+          path: |
+            dist/*.deb
+            dist/*.AppImage
+            dist/*.sig
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      # cargo-packager only writes .sig files next to signed installers; the updater reads
+      # its version, URLs and signatures from latest.json, so build that manifest here.
+      - name: Generate updater manifest (latest.json)
+        run: |
+          python3 - <<'PY'
+          import datetime, glob, json, os
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          version = tag.lstrip("v")
+          repo = os.environ["GITHUB_REPOSITORY"]
+          base = f"https://github.com/{repo}/releases/download/{tag}"
+
+          def entry(pattern, fmt):
+              files = sorted(glob.glob(pattern))
+              if len(files) != 1:
+                  return None, f"expected exactly one match for {pattern}, found {files}"
+              path = files[0]
+              sig_path = path + ".sig"
+              if not os.path.exists(sig_path):
+                  return None, f"missing signature {sig_path}"
+              with open(sig_path, encoding="utf-8") as f:
+                  signature = f.read().strip()
+              return {
+                  "signature": signature,
+                  "url": f"{base}/{os.path.basename(path)}",
+                  "format": fmt,
+              }, None
+
+          platforms = {}
+          problems = []
+          for target, pattern, fmt in [
+              ("windows-x86_64", "artifacts/*-setup.exe", "nsis"),
+              ("linux-x86_64", "artifacts/*.AppImage", "appimage"),
+          ]:
+              data, problem = entry(pattern, fmt)
+              if problem:
+                  problems.append(f"{target}: {problem}")
+              else:
+                  platforms[target] = data
+
+          if problems or len(platforms) != 2:
+              for problem in problems:
+                  print(f"::warning title=Auto-update disabled::latest.json not published: {problem}. Set CARGO_PACKAGER_SIGN_PRIVATE_KEY, CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD and MODULA_UPDATER_PUBKEY repository secrets, then re-run this workflow.")
+              raise SystemExit(0)
+
+          manifest = {
+              "version": version,
+              "notes": f"Modula Launcher {version}",
+              "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "platforms": platforms,
+          }
+          with open("artifacts/latest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+          print("latest.json:", json.dumps({k: v["url"] for k, v in platforms.items()}))
+          PY
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

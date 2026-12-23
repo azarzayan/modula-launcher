@@ -1,0 +1,286 @@
+use std::time::Duration;
+
+use freya::{prelude::*, router::*};
+
+use crate::Route;
+use crate::components::{AssetImage, Button, LiquidGlassLogoReveal, progress_track};
+use crate::hooks::use_dispatch;
+use crate::hooks::{
+    terms_document, terms_is_loading, use_launcher, use_notifications_snapshot,
+    use_settings_snapshot, use_splash, use_terms,
+};
+use crate::i18n::{t, tf};
+use crate::theme::{self, colors, rounded, text_size};
+
+/// Startup is a sequence of boolean gates, not measurable work, so the bar steps
+/// once per gate the launcher clears instead of tracking bytes
+const STARTUP_STEPS: u8 = 3;
+/// Hold the startup splash long enough for the ~2.54s liquid glass logo reveal to complete
+const STARTUP_REVEAL_MIN_MS: u64 = 2650;
+
+#[derive(PartialEq)]
+struct RecoveryActions {
+    snapshots: usize,
+}
+
+impl Component for RecoveryActions {
+    fn render(&self) -> impl IntoElement {
+        let actions = use_dispatch();
+        let snapshots = self.snapshots;
+
+        let restore = actions.clone();
+
+        let mut row = rect()
+            .horizontal()
+            .cross_align(Alignment::Center)
+            .spacing(8.)
+            .child(
+                Button::new()
+                    .secondary()
+                    .small()
+                    .on_press(|_| crate::recovery::open_data_folder())
+                    .text(t("modula.startup.recovery.open_data_folder")),
+            );
+
+        if snapshots > 0 {
+            row = row.child(
+                Button::new()
+                    .primary()
+                    .small()
+                    .on_press(move |_| crate::recovery::restore_latest(&restore))
+                    .text(t("modula.startup.recovery.restore_backup")),
+            );
+        }
+
+        row.child(
+            Button::new()
+                .danger()
+                .small()
+                .on_press(move |_| crate::recovery::reset(&actions))
+                .text(t("modula.startup.recovery.reset_database")),
+        )
+    }
+}
+
+#[derive(PartialEq)]
+pub struct Startup;
+
+impl Component for Startup {
+    fn render(&self) -> impl IntoElement {
+        let launcher = use_launcher();
+        let settings = use_settings_snapshot();
+        let notifications = use_notifications_snapshot();
+        let terms = use_terms();
+        let splash = use_splash();
+
+        let mut reveal_done = use_state(|| false);
+        let revealed = *reveal_done.read();
+        use_hook(move || {
+            spawn(async move {
+                tokio::time::sleep(Duration::from_millis(STARTUP_REVEAL_MIN_MS)).await;
+                reveal_done.set(true);
+            });
+        });
+
+        if launcher.needs_location {
+            let _ = RouterContext::get().replace(Route::OnboardingWelcome {});
+            return rect().into_element();
+        }
+
+        if launcher.ready && !terms_is_loading(&terms) {
+            let document = terms_document(&terms);
+            let required_terms = document.as_ref().map(|doc| doc.version).unwrap_or(1);
+            let required_privacy = document
+                .as_ref()
+                .map(|doc| doc.privacy_version())
+                .unwrap_or(1);
+
+            let stale = settings.settings.accepted_tos_version < required_terms
+                || settings.settings.accepted_privacy_version < required_privacy;
+
+            let destination = if !settings.settings.seen_onboarding {
+                Route::OnboardingWelcome {}
+            } else if settings.settings.declined_tos {
+                Route::Home {}
+            } else if stale {
+                Route::OnboardingTerms {}
+            } else {
+                Route::Home {}
+            };
+
+            let heading_to_onboarding = matches!(destination, Route::OnboardingWelcome { .. });
+            let heading_to_terms = matches!(destination, Route::OnboardingTerms { .. });
+            let ready_to_leave = if heading_to_onboarding {
+                !launcher.fetching
+            } else {
+                revealed
+            };
+            if ready_to_leave {
+                // Raise the splash curtain so the hard route swap is hidden until Home settles; onboarding animates itself
+                if !heading_to_onboarding && !heading_to_terms {
+                    let mut active = splash.active;
+                    let mut home_ready = splash.home_ready;
+                    home_ready.set(false);
+                    active.set(true);
+                }
+                let _ = RouterContext::get().replace(destination);
+                return rect().into_element();
+            }
+        }
+
+        let active = notifications.inbox.iter().find(|entry| entry.is_loading);
+
+        let (message, detail, step): (String, Option<String>, u8) =
+            if let Some(err) = launcher.error.as_deref() {
+                let step = if launcher.ready { 2 } else { 1 };
+                (
+                    t("modula.startup.error").to_string(),
+                    Some(err.to_string()),
+                    step,
+                )
+            } else if let Some(entry) = active {
+                let detail = entry
+                    .tasks
+                    .iter()
+                    .find(|t| t.total == 0 || t.current < t.total)
+                    .map(|t| t.label.clone())
+                    .or_else(|| entry.progress.map(|(c, t)| format!("{c} / {t}")));
+                (entry.title.clone(), detail, 3)
+            } else if launcher.ready {
+                (t("modula.startup.fetching").to_string(), None, 2)
+            } else {
+                (t("modula.startup.starting").to_string(), None, 1)
+            };
+
+        let is_error = launcher.error.is_some();
+
+        let dot_color = if is_error {
+            colors::danger()
+        } else {
+            colors::brand()
+        };
+
+        let filled = f32::from(step) / f32::from(STARTUP_STEPS + 1) * 100.;
+
+        let progress = rect().width(Size::px(288.)).child(progress_track(
+            filled,
+            4.,
+            dot_color,
+            colors::fg_primary().with_a(30),
+        ));
+
+        let loading_row = rect()
+            .horizontal()
+            .cross_align(Alignment::Center)
+            .spacing(9.)
+            .child(
+                rect()
+                    .width(Size::px(8.))
+                    .height(Size::px(8.))
+                    .corner_radius(rounded(4.))
+                    .background(dot_color),
+            )
+            .child(
+                label()
+                    .text(message)
+                    .font_size(text_size(14.))
+                    .color(colors::fg_primary().with_a(180)),
+            );
+
+        if is_error {
+            let mut content = rect()
+                .center()
+                .vertical()
+                .spacing(14.)
+                .child(
+                    rect()
+                        .horizontal()
+                        .cross_align(Alignment::Center)
+                        .spacing(16.)
+                        .child(AssetImage::new("modula-logo.png", 64.))
+                        .child(theme::wordmark(240., 56., colors::fg_primary())),
+                )
+                .child(
+                    label()
+                        .text(t("modula.startup.tagline"))
+                        .font_size(text_size(14.))
+                        .color(colors::fg_primary().with_a(150)),
+                )
+                .child(rect().height(Size::px(14.)))
+                .child(loading_row)
+                .child(progress);
+
+            if let Some(detail) = detail {
+                content = content.child(
+                    label()
+                        .text(detail)
+                        .font_size(text_size(12.))
+                        .max_lines(4)
+                        .color(colors::fg_secondary().with_a(180)),
+                );
+            }
+
+            content = content
+                .child(rect().height(Size::px(6.)))
+                .child(RecoveryActions {
+                    snapshots: launcher.snapshots,
+                })
+                .child(
+                    label()
+                        .text(tf("modula.startup.data_safe", &[&launcher.data_dir]))
+                        .font_size(text_size(11.))
+                        .max_lines(2)
+                        .color(colors::fg_secondary().with_a(130)),
+                );
+
+            return rect()
+                .width(Size::fill())
+                .height(Size::fill())
+                .background(colors::page())
+                .window_drag()
+                .center()
+                .child(content)
+                .into_element();
+        }
+
+        let mut footer = rect()
+            .vertical()
+            .cross_align(Alignment::Center)
+            .spacing(10.)
+            .child(loading_row)
+            .child(progress);
+
+        if let Some(detail) = detail {
+            footer = footer.child(
+                label()
+                    .text(detail)
+                    .font_size(text_size(11.5))
+                    .max_lines(1)
+                    .color(colors::fg_secondary().with_a(160)),
+            );
+        }
+
+        rect()
+            .width(Size::fill())
+            .height(Size::fill())
+            .background(colors::page())
+            .window_drag()
+            .child(
+                LiquidGlassLogoReveal::new()
+                    .width(Size::fill())
+                    .height(Size::fill())
+                    .tile_size(240.)
+                    .speed(1.38)
+                    .loop_reveal(false),
+            )
+            .child(
+                rect()
+                    .position(Position::new_absolute().bottom(44.).left(0.).right(0.))
+                    .width(Size::fill())
+                    .vertical()
+                    .cross_align(Alignment::Center)
+                    .child(footer),
+            )
+            .into_element()
+    }
+}

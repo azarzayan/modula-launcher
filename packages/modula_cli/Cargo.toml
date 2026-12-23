@@ -1,0 +1,54 @@
+[package]
+name = "modula_cli"
+description = "Modula command line interface, shared with the app"
+version.workspace = true
+license.workspace = true
+edition = { workspace = true }
+repository = { workspace = true }
+documentation = { workspace = true }
+readme = { workspace = true }
+homepage = { workspace = true }
+authors = { workspace = true }
+
+[[bin]]
+name = "modula"
+path = "src/bin/modula/main.rs"
+
+[dependencies]
+modula_auth.workspace = true
+modula_cluster.workspace = true
+modula_common.workspace = true
+modula_content.workspace = true
+modula_core.workspace = true
+modula_db.workspace = true
+modula_events.workspace = true
+modula_java.workspace = true
+modula_protocol.workspace = true
+modula_io.workspace = true
+
+anyhow.workspace = true
+cargo-packager-updater = "=0.2.3"
+chrono.workspace = true
+clap.workspace = true
+console.workspace = true
+directories.workspace = true
+dunce.workspace = true
+indicatif.workspace = true
+pulldown-cmark.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+url.workspace = true
+sysinfo.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }

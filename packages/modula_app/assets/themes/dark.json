@@ -1,0 +1,14 @@
+{
+  "name": "Modula Obsidian",
+  "colors": {
+    "light": false,
+    "page": "#08090C",
+    "page_elevated": "#0F1216",
+    "card": "#14181E",
+    "component": "#1B2129",
+    "border": "#FFFFFF18",
+    "text": "#F2F6F4",
+    "text_secondary": "#929D98",
+    "accent": "#1DB954"
+  }
+}
