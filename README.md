@@ -29,7 +29,7 @@ Keep every modpack in its own cluster, tune Java and game settings in one click,
   <table>
     <tr>
       <td colspan="2">
-        <img alt="Modula Launcher home screen with God Rays backdrop" src="./.github/screenshots/home.png](https://i.postimg.cc/HLv9D91Q/image.png" />
+        <img alt="Modula Launcher home screen with God Rays backdrop" src="https://i.postimg.cc/HLv9D91Q/image.png" />
       </td>
     </tr>
     <tr>
