@@ -43,7 +43,9 @@ jobs:
             }
           }
           cargo build --release -p modula_app
-          cargo packager --release --packages modula_app --formats nsis --out-dir dist --binaries-dir target/release
+          # Absolute out-dir: cargo-packager 0.11.8 keeps a relative --out-dir relative to
+          # packages/modula_app when the directory does not exist yet, and writes there.
+          cargo packager --release --packages modula_app --formats nsis --out-dir "$env:GITHUB_WORKSPACE\dist" --binaries-dir target/release
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
@@ -115,7 +117,9 @@ jobs:
           fi
           chmod 755 "$apprun"
           cargo build --release -p modula_app
-          cargo packager --release --packages modula_app --formats deb,appimage --out-dir dist --binaries-dir target/release
+          # Absolute out-dir: cargo-packager 0.11.8 keeps a relative --out-dir relative to
+          # packages/modula_app when the directory does not exist yet, and writes there.
+          cargo packager --release --packages modula_app --formats deb,appimage --out-dir "$GITHUB_WORKSPACE/dist" --binaries-dir target/release
 
       - name: Upload Linux installers
         uses: actions/upload-artifact@v4
