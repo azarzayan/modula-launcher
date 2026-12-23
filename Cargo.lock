@@ -4019,7 +4019,7 @@ dependencies = [
 
 [[package]]
 name = "modula_app"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -4077,7 +4077,7 @@ dependencies = [
 
 [[package]]
 name = "modula_auth"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -4101,7 +4101,7 @@ dependencies = [
 
 [[package]]
 name = "modula_cli"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "anyhow",
  "cargo-packager-updater",
@@ -4136,7 +4136,7 @@ dependencies = [
 
 [[package]]
 name = "modula_cluster"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "bytes 1.12.1",
  "chrono",
@@ -4160,7 +4160,7 @@ dependencies = [
 
 [[package]]
 name = "modula_common"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "directories",
  "interfrost",
@@ -4173,7 +4173,7 @@ dependencies = [
 
 [[package]]
 name = "modula_content"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "async-trait",
  "async_zip",
@@ -4202,7 +4202,7 @@ dependencies = [
 
 [[package]]
 name = "modula_core"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "anyhow",
  "async-compression",
@@ -4269,7 +4269,7 @@ dependencies = [
 
 [[package]]
 name = "modula_db"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "async-tempfile",
  "chrono",
@@ -4284,7 +4284,7 @@ dependencies = [
 
 [[package]]
 name = "modula_discord"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "chrono",
  "discord-rich-presence",
@@ -4296,7 +4296,7 @@ dependencies = [
 
 [[package]]
 name = "modula_events"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "thiserror 2.0.21",
  "tokio",
@@ -4306,7 +4306,7 @@ dependencies = [
 
 [[package]]
 name = "modula_io"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "astral-tokio-tar",
  "async-compression",
@@ -4332,7 +4332,7 @@ dependencies = [
 
 [[package]]
 name = "modula_java"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "astral-tokio-tar",
  "async-tempfile",
@@ -4357,7 +4357,7 @@ dependencies = [
 
 [[package]]
 name = "modula_macro"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4366,7 +4366,7 @@ dependencies = [
 
 [[package]]
 name = "modula_mc"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -4388,7 +4388,7 @@ dependencies = [
 
 [[package]]
 name = "modula_net"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -4410,7 +4410,7 @@ dependencies = [
 
 [[package]]
 name = "modula_protocol"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "anyhow",
  "directories",
@@ -4427,7 +4427,7 @@ dependencies = [
 
 [[package]]
 name = "modula_services"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "async-tungstenite 0.35.0",
  "bytes 1.12.1",
@@ -4455,7 +4455,7 @@ dependencies = [
 
 [[package]]
 name = "modula_tune"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "modula_common",
  "modula_io",
