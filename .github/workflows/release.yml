@@ -35,6 +35,13 @@ jobs:
           CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
           CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
         run: |
+          # Unset secrets arrive as empty strings; remove them so cargo build falls back to
+          # built-in defaults and cargo packager skips signing instead of reading an empty key.
+          foreach ($name in 'MODULA_SENTRY_DSN','MODULA_UPDATER_PUBKEY','MODULA_MICROSOFT_CLIENT_ID','CARGO_PACKAGER_SIGN_PRIVATE_KEY','CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD') {
+            if (-not [Environment]::GetEnvironmentVariable($name)) {
+              Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+            }
+          }
           cargo build --release -p modula_app
           cargo packager --release --packages modula_app --formats nsis --out-dir dist --binaries-dir target/release
 
@@ -91,6 +98,11 @@ jobs:
           CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
           CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
         run: |
+          # Unset secrets arrive as empty strings; remove them so cargo build falls back to
+          # built-in defaults and cargo packager skips signing instead of reading an empty key.
+          for name in MODULA_SENTRY_DSN MODULA_UPDATER_PUBKEY MODULA_MICROSOFT_CLIENT_ID CARGO_PACKAGER_SIGN_PRIVATE_KEY CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD; do
+            [ -n "${!name:-}" ] || unset "$name"
+          done
           cargo build --release -p modula_app
           cargo packager --release --packages modula_app --formats deb,appimage --out-dir dist --binaries-dir target/release
 
