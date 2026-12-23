@@ -23,7 +23,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Install cargo-packager
-        uses: taiki-e/install-action@cargo-packager
+        run: cargo install cargo-packager --locked --version 0.11.8
 
       - name: Build Windows release binary & NSIS installer
         shell: pwsh
@@ -87,7 +87,7 @@ jobs:
             squashfs-tools
 
       - name: Install cargo-packager
-        uses: taiki-e/install-action@cargo-packager
+        run: cargo install cargo-packager --locked --version 0.11.8
 
       - name: Build Linux release binary & installers (.deb & .AppImage)
         env:
