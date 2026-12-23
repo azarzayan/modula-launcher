@@ -34,7 +34,7 @@ Keep every modpack in its own cluster, tune Java and game settings in one click,
     </tr>
     <tr>
       <td width="68%">
-        <img alt="Modula Launcher cluster and SmartTune preset view" src="./.github/screenshots/clusters.png" />
+        <img alt="Modula Launcher cluster and SmartTune preset view" src="https://i.postimg.cc/rpy2YMqg/image.png" />
       </td>
       <td width="32%">
         <img alt="Modula Launcher update and changelog screen" src="./.github/screenshots/updates.png" />
