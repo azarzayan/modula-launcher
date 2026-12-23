@@ -103,6 +103,17 @@ jobs:
           for name in MODULA_SENTRY_DSN MODULA_UPDATER_PUBKEY MODULA_MICROSOFT_CLIENT_ID CARGO_PACKAGER_SIGN_PRIVATE_KEY CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD; do
             [ -n "${!name:-}" ] || unset "$name"
           done
+          # cargo-packager 0.11.8 caches AppRun as 0764 and copies it into the AppDir as 0744;
+          # appimagetool's current continuous build rejects an AppRun that group/others cannot
+          # execute on ubuntu-22.04, so seed the cache with a 0755 copy (cargo-packager only
+          # downloads AppRun when the cached file is missing).
+          appimage_tools="$HOME/.cache/.cargo-packager/AppImage"
+          mkdir -p "$appimage_tools"
+          apprun="$appimage_tools/AppRun-x86_64"
+          if [ ! -f "$apprun" ]; then
+            curl -fsSL -o "$apprun" "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64"
+          fi
+          chmod 755 "$apprun"
           cargo build --release -p modula_app
           cargo packager --release --packages modula_app --formats deb,appimage --out-dir dist --binaries-dir target/release
 
