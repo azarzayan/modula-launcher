@@ -1,0 +1,17 @@
+{
+  "name": "Modula Noel Light",
+  "radius_scale": 1.2,
+  "font": "Poppins",
+  "mono_font": "JetBrains Mono",
+  "colors": {
+    "light": true,
+    "page": "#F5EEE1",
+    "page_elevated": "#FAF5EB",
+    "card": "#FFFBF4",
+    "component": "#EBE1D0",
+    "border": "#4A322326",
+    "text": "#271A15",
+    "text_secondary": "#6D5A4E",
+    "accent": "#B23A32"
+  }
+}

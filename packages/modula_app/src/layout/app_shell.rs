@@ -7,8 +7,8 @@ use crate::Route;
 use crate::components::Button;
 use crate::components::{
     ART_PREVIEW_EDGE, AppNavbar, CodeBlock, CrashDialog, DynamicArt, FileDropOverlay, Icon,
-    IconType, LeftDock, OverlayPopup, QuickActionModal, StarfieldBackground, accept_drop,
-    copy_button, use_provide_create_instance_modal, use_provide_home_stack,
+    IconType, LeftDock, NoelAmbience, OverlayPopup, QuickActionModal, StarfieldBackground,
+    accept_drop, copy_button, use_provide_create_instance_modal, use_provide_home_stack,
     use_provide_quick_action,
 };
 use crate::i18n::t;
@@ -29,7 +29,7 @@ use crate::hooks::{
     use_provide_browser_compat, use_provide_browser_state, use_provide_browser_type,
     use_provide_datapack_world, use_splash, use_upload_log,
 };
-use crate::theme::{colors, rounded, text_size};
+use crate::theme::{self, colors, rounded, text_size};
 use crate::utils::home_cluster;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -355,9 +355,13 @@ impl Component for AppHomeBackground {
             )
         });
 
-        let use_starfield = dynamic_bg && background == LauncherBackground::Starfield;
-        let use_god_rays = dynamic_bg && background == LauncherBackground::GodRays;
-        let active_shader_live = if !dynamic_bg || !moving {
+        // While Modula Noel is on, its painted scene is the whole backdrop. It replaces the
+        // shader/starfield rather than sitting over them: Freya paints same-depth siblings in
+        // unordered layer slots, so an opaque shader sibling could otherwise cover the scene
+        let noel = dynamic_bg && theme::is_noel(&colors::active_theme().id);
+        let use_starfield = dynamic_bg && !noel && background == LauncherBackground::Starfield;
+        let use_god_rays = dynamic_bg && !noel && background == LauncherBackground::GodRays;
+        let active_shader_live = if !dynamic_bg || !moving || noel {
             None
         } else {
             match background {
@@ -367,7 +371,7 @@ impl Component for AppHomeBackground {
                 LauncherBackground::Starfield => None,
             }
         };
-        let active_shader_static = if !dynamic_bg || moving {
+        let active_shader_static = if !dynamic_bg || moving || noel {
             None
         } else {
             match background {
@@ -441,6 +445,13 @@ impl Component for AppHomeBackground {
                         Color::from_argb(56, 6, 8, 11)
                     })
                     .into_element()
+            }))
+            .maybe_child(noel.then(|| {
+                NoelAmbience {
+                    animated: moving,
+                    hero: hero_view,
+                }
+                .into_element()
             }))
     }
 }

@@ -8,7 +8,7 @@ use crate::theme::{colors, text_size};
 use crate::view::app::settings::appearance_picker::{section, style_picker, theme_mode_picker};
 use crate::view::app::settings::settings_row;
 use crate::view::onboarding::{
-    onboarding_dense, onboarding_nav, onboarding_page, onboarding_stage, step_heading,
+    onboarding_dense, onboarding_nav, onboarding_page_scroll, onboarding_stage, step_heading,
 };
 
 #[derive(PartialEq)]
@@ -98,7 +98,7 @@ impl Component for OnboardingPreferences {
             ))
             .into_element();
 
-        onboarding_page(
+        onboarding_page_scroll(
             onboarding_stage(
                 IconType::Brush01,
                 t("modula.onboarding.stage.preferences.title"),

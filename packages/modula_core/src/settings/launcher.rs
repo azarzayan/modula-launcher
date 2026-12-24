@@ -91,7 +91,11 @@ pub struct ViewState {
     pub filters: BTreeMap<String, String>,
 }
 
-pub const CURRENT_SETTINGS_VERSION: u32 = 5;
+pub const CURRENT_SETTINGS_VERSION: u32 = 6;
+
+/// Theme new installs and fallbacks start on. Modula Noel is the seasonal default for
+/// this build; flip this back to "dark" in the first update after Christmas.
+pub const DEFAULT_THEME: &str = "noel-dark";
 
 const LEGACY_DEFAULT_MEM_MAX: u32 = 4096;
 
@@ -178,6 +182,19 @@ impl LauncherSettings {
             }
             self.open_game_log_on_launch = false;
         }
+        if self.settings_version < 6 {
+            // The Christmas build defaults to Modula Noel, so profiles still on the old
+            // default PolyGlass family follow the new default. Other themes are untouched
+            let theme = match self.theme.as_str() {
+                "dark" | "amoled" | "grey" => Some("noel-dark"),
+                "light" | "white" => Some("noel-light"),
+                "system" | "system:dark" => Some("system:noel-dark"),
+                _ => None,
+            };
+            if let Some(theme) = theme {
+                self.theme = theme.to_string();
+            }
+        }
         self.settings_version = CURRENT_SETTINGS_VERSION;
     }
 
@@ -212,7 +229,7 @@ impl Default for LauncherSettings {
             start_maximized: false,
             window_frame_fix: None,
             animations_enabled: true,
-            theme: "dark".to_string(),
+            theme: DEFAULT_THEME.to_string(),
             accent_color: None,
             language: None,
             view_states: BTreeMap::new(),
@@ -298,5 +315,37 @@ mod tests {
         assert_eq!(legacy.settings_version, CURRENT_SETTINGS_VERSION);
         assert_eq!(legacy.launch_behaviour, LaunchBehaviour::HideWhilePlaying);
         assert!(!legacy.open_game_log_on_launch);
+    }
+
+    #[test]
+    fn christmas_update_moves_the_old_default_family_to_noel() {
+        assert_eq!(LauncherSettings::default().theme, DEFAULT_THEME);
+
+        for (old, expected) in [
+            ("dark", "noel-dark"),
+            ("amoled", "noel-dark"),
+            ("light", "noel-light"),
+            ("system", "system:noel-dark"),
+            ("system:dark", "system:noel-dark"),
+            ("minecraft-dark", "minecraft-dark"),
+            ("system:minecraft-dark", "system:minecraft-dark"),
+            ("ocean", "ocean"),
+        ] {
+            let mut legacy = LauncherSettings {
+                settings_version: 5,
+                theme: old.into(),
+                ..LauncherSettings::default()
+            };
+            legacy.migrate();
+            assert_eq!(legacy.theme, expected, "migrating theme {old}");
+        }
+
+        // Profiles already on the current version keep whatever they chose
+        let mut current = LauncherSettings {
+            theme: "dark".into(),
+            ..LauncherSettings::default()
+        };
+        current.migrate();
+        assert_eq!(current.theme, "dark");
     }
 }

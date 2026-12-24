@@ -3,8 +3,8 @@ mod launcher;
 pub mod data_dir;
 
 pub use launcher::{
-    DEFAULT_LIVE_LOG_LINES, LaunchBehaviour, LauncherBackground, LauncherSettings, ViewLayout,
-    ViewState,
+    DEFAULT_LIVE_LOG_LINES, DEFAULT_THEME, LaunchBehaviour, LauncherBackground, LauncherSettings,
+    ViewLayout, ViewState,
 };
 pub use modula_cluster::{
     GameSettingsProfile, PackageUpdateMode, ProfileUpdate, SettingsOsExtra,

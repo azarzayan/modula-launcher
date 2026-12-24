@@ -301,7 +301,7 @@ fn theme_delete_action(menu: ContextMenu, id: &str, dispatch: &Actions) -> Conte
                 match delete_theme(&id).await {
                     Ok(()) => dispatch.edit_settings(|settings| {
                         if theme_needs_fallback(&settings.theme, &affected, is_known) {
-                            settings.theme = "dark".into();
+                            settings.theme = modula_core::settings::DEFAULT_THEME.into();
                         }
                     }),
                     Err(err) => notify_failure(

@@ -1,0 +1,17 @@
+{
+  "name": "Modula Noel Dark",
+  "radius_scale": 1.2,
+  "font": "Poppins",
+  "mono_font": "JetBrains Mono",
+  "colors": {
+    "light": false,
+    "page": "#0A1410",
+    "page_elevated": "#0F1D17",
+    "card": "#13241C",
+    "component": "#1A2F25",
+    "border": "#F0E3C726",
+    "text": "#F5EDDC",
+    "text_secondary": "#9FB1A4",
+    "accent": "#C4433A"
+  }
+}

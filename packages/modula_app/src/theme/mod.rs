@@ -25,7 +25,14 @@ const PIXEL_BOOST_MAX: f32 = 2.5;
 const PIXEL_BOOST_END: f32 = 17.;
 const PIXEL_BOOST_RANGE: f32 = 8.;
 
-const BUILTIN_THEMES: [&str; 4] = ["dark", "light", "minecraft-dark", "minecraft-light"];
+const BUILTIN_THEMES: [&str; 6] = [
+    "dark",
+    "light",
+    "minecraft-dark",
+    "minecraft-light",
+    "noel-dark",
+    "noel-light",
+];
 
 thread_local! {
     static THEMES: RefCell<Vec<Rc<Theme>>> =
@@ -90,17 +97,45 @@ pub fn family_name(name: &str) -> String {
         .join(" ")
 }
 
+/// The built-in PolyGlass pair ships under two unrelated names (Obsidian and Daylight), so
+/// the family name can't pair it; its ids always mirror each other
+fn builtin_sibling(id: &str) -> Option<&'static str> {
+    match id {
+        "dark" => Some("light"),
+        "light" => Some("dark"),
+        _ => None,
+    }
+}
+
+/// Pair identity is by name for every family except the PolyGlass pair, which goes by id
+fn paired_with(theme: &Theme, other: &Theme) -> bool {
+    if other.colors.light == theme.colors.light {
+        return false;
+    }
+    match builtin_sibling(&theme.id) {
+        Some(sibling) => other.id == sibling,
+        None => family_name(&other.name) == family_name(&theme.name),
+    }
+}
+
 pub fn counterpart(id: &str) -> Option<String> {
     THEMES.with_borrow(|themes| {
         let theme = themes.iter().find(|theme| theme.id == id)?;
-        let family = family_name(&theme.name);
         themes
             .iter()
-            .find(|other| {
-                other.colors.light != theme.colors.light && family_name(&other.name) == family
-            })
+            .find(|other| paired_with(theme, other))
             .map(|other| other.id.clone())
     })
+}
+
+/// The built-in Christmas pair, which gets the festive ambience painted behind the launcher
+pub fn is_noel(id: &str) -> bool {
+    matches!(
+        id.strip_prefix(SYSTEM_THEME)
+            .and_then(|rest| rest.strip_prefix(':'))
+            .unwrap_or(id),
+        "noel-dark" | "noel-light"
+    )
 }
 
 pub fn light_variant(dark: &str) -> Option<String> {
@@ -109,7 +144,7 @@ pub fn light_variant(dark: &str) -> Option<String> {
 
 pub fn system_pair(id: &str) -> Option<(String, String)> {
     let dark = match id {
-        SYSTEM_THEME => "dark",
+        SYSTEM_THEME => modula_core::settings::DEFAULT_THEME,
         id => id.strip_prefix(SYSTEM_THEME)?.strip_prefix(':')?,
     };
     Some((dark.to_string(), light_variant(dark)?))
@@ -146,6 +181,12 @@ pub fn resolve_theme(id: &str) -> Rc<Theme> {
         themes
             .iter()
             .find(|theme| theme.id == id)
+            // Unknown or empty ids land on the seasonal default, then PolyGlass
+            .or_else(|| {
+                themes
+                    .iter()
+                    .find(|theme| theme.id == modula_core::settings::DEFAULT_THEME)
+            })
             .unwrap_or(&themes[0])
             .clone()
     })
@@ -657,6 +698,71 @@ mod tests {
         assert!(parse_theme_file(b"{\"name\": \"Broken\"}").is_err());
         assert!(parse_theme_file(b"[]").is_err());
         assert!(parse_theme_file(&file(serde_json::json!([dark, dark]))).is_err());
+    }
+
+    #[test]
+    fn builtin_polyglass_pair_is_paired_despite_its_two_names() {
+        let dark = resolve_theme("dark");
+        let light = resolve_theme("light");
+        assert_eq!(dark.name, "Modula Obsidian");
+        assert_eq!(light.name, "Modula Daylight");
+        assert_eq!(counterpart("dark").as_deref(), Some("light"));
+        assert_eq!(counterpart("light").as_deref(), Some("dark"));
+        assert_eq!(light_variant("light"), None);
+        assert_eq!(
+            system_pair(&system_theme_id("dark")),
+            Some(("dark".to_string(), "light".to_string()))
+        );
+        let family: Vec<_> = family_variants("light").iter().map(|t| t.id.clone()).collect();
+        assert_eq!(family, ["dark", "light"]);
+    }
+
+    #[test]
+    fn noel_ships_as_a_builtin_dark_light_pair() {
+        let dark = resolve_theme("noel-dark");
+        let light = resolve_theme("noel-light");
+        assert!(dark.is_builtin() && light.is_builtin());
+        assert_eq!(dark.name, "Modula Noel Dark");
+        assert_eq!(light.name, "Modula Noel Light");
+        assert!(!dark.colors.light && light.colors.light);
+        assert_eq!(family_name(&dark.name), "Modula Noel");
+        assert_eq!(counterpart("noel-dark").as_deref(), Some("noel-light"));
+        assert_eq!(counterpart("noel-light").as_deref(), Some("noel-dark"));
+        assert_eq!(
+            system_pair(&system_theme_id("noel-dark")),
+            Some(("noel-dark".to_string(), "noel-light".to_string()))
+        );
+        let family: Vec<_> = family_variants("noel-light").iter().map(|t| t.id.clone()).collect();
+        assert_eq!(family, ["noel-dark", "noel-light"]);
+        assert!(is_noel("noel-dark") && is_noel("noel-light") && is_noel("system:noel-dark"));
+        assert!(!is_noel("dark") && !is_noel("light") && !is_noel("minecraft-dark"));
+        // The Christmas pair keeps the default fonts and rounds its corners a step further
+        assert_eq!(dark.font, DEFAULT_FONT);
+        assert_eq!(light.mono_font, MONO_FONT);
+        assert!(dark.pixel_font_size.is_none() && light.pixel_font_size.is_none());
+        assert_eq!(dark.radius_scale, 1.2);
+        assert_eq!(light.radius_scale, 1.2);
+    }
+
+    #[test]
+    fn builtin_style_families_all_have_a_light_counterpart() {
+        let mut families: Vec<_> = themes()
+            .into_iter()
+            .filter(|theme| theme.is_builtin() && !theme.colors.light)
+            .map(|theme| (theme.id.clone(), light_variant(&theme.id)))
+            .collect();
+        families.sort();
+        assert_eq!(
+            families,
+            [
+                ("dark".to_string(), Some("light".to_string())),
+                (
+                    "minecraft-dark".to_string(),
+                    Some("minecraft-light".to_string())
+                ),
+                ("noel-dark".to_string(), Some("noel-light".to_string())),
+            ]
+        );
     }
 
     #[test]

@@ -148,11 +148,31 @@ pub(crate) fn onboarding_page(
     content: impl IntoElement,
     nav: impl IntoElement,
 ) -> impl IntoElement {
+    onboarding_page_inner(stage, content, nav, false)
+}
+
+/// Page layout for steps that can outgrow the window at any size (the Appearance step with
+/// its three style cards). Uses the fixed-height scroll card so the content scrolls under a
+/// pinned footer instead of overflowing the window
+pub(crate) fn onboarding_page_scroll(
+    stage: impl IntoElement,
+    content: impl IntoElement,
+    nav: impl IntoElement,
+) -> impl IntoElement {
+    onboarding_page_inner(stage, content, nav, true)
+}
+
+fn onboarding_page_inner(
+    stage: impl IntoElement,
+    content: impl IntoElement,
+    nav: impl IntoElement,
+    always_scroll: bool,
+) -> impl IntoElement {
     // Below this width the left Starfield showcase drops out so the frosted setup card
     // fills the width comfortably over the centered Starfield backdrop.
     let size = *Platform::get().current_window().root_size.read();
     let compact = size.width < COMPACT_PAGE_WIDTH;
-    let scrollable = onboarding_needs_scroll(size.width, size.height);
+    let scrollable = always_scroll || onboarding_needs_scroll(size.width, size.height);
 
     let glass_card = |inner: Element, fill_height: bool| -> Element {
         let mut card = rect()

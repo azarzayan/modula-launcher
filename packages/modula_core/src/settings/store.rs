@@ -295,7 +295,10 @@ mod tests {
             latest.await;
         };
         tokio::join!(first, second);
-        assert_eq!(*saved.lock().unwrap(), ["dark", "system:minecraft-dark"]);
+        assert_eq!(
+            *saved.lock().unwrap(),
+            [crate::settings::DEFAULT_THEME, "system:minecraft-dark"]
+        );
     }
 
     fn salvage(raw: &str) -> LauncherSettings {
@@ -313,7 +316,7 @@ mod tests {
             "the location has to survive whatever else is wrong with the file"
         );
         assert!(settings.log_debug);
-        assert_eq!(settings.theme, "dark");
+        assert_eq!(settings.theme, crate::settings::DEFAULT_THEME);
         assert_eq!(settings.max_concurrent_requests, 25);
     }
 
