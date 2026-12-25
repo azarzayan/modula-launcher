@@ -258,6 +258,123 @@ async fn modula_username_cannot_collide_with_another_account() {
 }
 
 #[tokio::test]
+async fn modula_account_survives_a_reload() {
+    let _guard = isolate_launcher_dir();
+
+    let mut store = CredentialsStore::default();
+    let modula = store
+        .upsert_modula_account_and_save("NoveOp".into(), true)
+        .await
+        .unwrap();
+    store
+        .add_offline_account_and_save("Steve".into())
+        .await
+        .unwrap();
+
+    let mut reloaded = CredentialsStore::load().await.unwrap();
+    let accounts = reloaded.list_accounts();
+    assert_eq!(accounts.len(), 2);
+    let stored_modula = accounts
+        .iter()
+        .find(|a| a.kind == AccountKind::Modula)
+        .expect("the Modula account must load back with its kind intact");
+    assert_eq!(stored_modula.id, modula.id);
+    assert_eq!(stored_modula.username, "NoveOp");
+    assert_eq!(
+        reloaded.resolve_default_id().await.unwrap(),
+        Some(modula.id)
+    );
+}
+
+#[tokio::test]
+async fn unknown_account_kind_does_not_wipe_the_other_accounts() {
+    let _guard = isolate_launcher_dir();
+    let path = modula_common::paths::auth_file().unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+
+    let msa = fake_microsoft_account("MsaUser");
+    let msa_id = msa.id;
+    let unknown_id = Uuid::new_v4();
+
+    let mut users = serde_json::Map::new();
+    users.insert(
+        msa_id.to_string(),
+        serde_json::to_value(&msa).unwrap(),
+    );
+    // Written by a newer build: this launcher does not know the kind.
+    users.insert(
+        unknown_id.to_string(),
+        serde_json::json!({
+            "id": unknown_id,
+            "username": "FutureUser",
+            "access_token": "",
+            "refresh_token": "",
+            "expires": "2030-01-01T00:00:00Z",
+            "kind": "future_kind"
+        }),
+    );
+    let document = serde_json::json!({
+        "users": serde_json::Value::Object(users),
+        "default_user": unknown_id
+    });
+    std::fs::write(&path, serde_json::to_vec(&document).unwrap()).unwrap();
+
+    let mut store = CredentialsStore::load().await.unwrap();
+    assert!(
+        store.get_account(msa_id).is_some(),
+        "the readable account must survive an unreadable sibling entry"
+    );
+    assert!(
+        store.get_account(unknown_id).is_none(),
+        "the unknown entry is skipped"
+    );
+    // The stored default pointed at the skipped entry; it must fall back, not hide the rest.
+    assert_eq!(store.resolve_default_id().await.unwrap(), Some(msa_id));
+}
+
+#[tokio::test]
+async fn unreadable_auth_file_is_backed_up_before_it_is_replaced() {
+    let _guard = isolate_launcher_dir();
+    let path = modula_common::paths::auth_file().unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let original = b"{ not valid credentials";
+    std::fs::write(&path, original).unwrap();
+
+    let mut store = CredentialsStore::load().await.unwrap();
+    assert!(store.list_accounts().is_empty());
+
+    let find_backups = || {
+        let mut backups: Vec<std::path::PathBuf> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.path())
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("auth.json.unreadable-")
+            })
+            .collect();
+        backups.sort();
+        backups
+    };
+
+    let backups = find_backups();
+    assert_eq!(backups.len(), 1, "the unreadable file is kept as a backup");
+    assert_eq!(std::fs::read(&backups[0]).unwrap(), original);
+
+    // The launcher keeps working and saves over auth.json; the backup is left untouched.
+    store
+        .add_offline_account_and_save("Steve".into())
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&backups[0]).unwrap(), original);
+    let reloaded = CredentialsStore::load().await.unwrap();
+    assert_eq!(reloaded.list_accounts().len(), 1);
+}
+
+#[tokio::test]
 async fn removing_modula_accounts_drops_only_the_modula_entry() {
     let _guard = isolate_launcher_dir();
 

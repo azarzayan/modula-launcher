@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::SystemTime;
 
+use serde_json::Value;
 use uuid::Uuid;
 
 use modula_common::paths;
@@ -20,20 +21,48 @@ pub struct CredentialsStore {
     disk_stamp: Option<(SystemTime, u64)>,
 }
 
+/// The on-disk shape read leniently: each account is parsed on its own, so one entry this
+/// build does not understand (a newer account kind, a damaged entry) only drops that entry
+/// instead of the whole store.
+#[derive(Debug, serde::Deserialize)]
+struct RawCredentialsStore {
+    #[serde(default)]
+    users: HashMap<String, Value>,
+    #[serde(default)]
+    default_user: Option<String>,
+}
+
+enum ReadOutcome {
+    Missing,
+    Loaded(CredentialsStore),
+    Unreadable { reason: String },
+}
+
 impl CredentialsStore {
     #[tracing::instrument(level = "debug")]
     pub async fn load() -> AuthResult<Self> {
         let path = paths::auth_file()?;
         let disk_stamp = stamp(&path);
-        let mut store = Self::read(&path).await.unwrap_or_default();
+        let mut store = match Self::read(&path).await {
+            ReadOutcome::Loaded(store) => store,
+            ReadOutcome::Missing => Self::default(),
+            ReadOutcome::Unreadable { reason } => {
+                tracing::error!(
+                    %reason,
+                    "failed to read auth file; backing it up before a save can replace it"
+                );
+                backup_unreadable(&path).await;
+                Self::default()
+            }
+        };
         store.disk_backed = true;
         store.disk_stamp = disk_stamp;
         Ok(store)
     }
 
-    async fn read(path: &Path) -> Option<Self> {
+    async fn read(path: &Path) -> ReadOutcome {
         if !path.exists() {
-            return Some(Self::default());
+            return ReadOutcome::Missing;
         }
 
         // Older builds left the file readable by everyone
@@ -41,12 +70,14 @@ impl CredentialsStore {
             tracing::warn!("failed to restrict the auth file to its owner: {err}");
         }
 
-        match modula_io::read_json(path).await {
-            Ok(store) => Some(store),
-            Err(err) => {
-                tracing::warn!("failed to read auth file: {err}");
-                None
-            }
+        let bytes = match modula_io::read(path).await {
+            Ok(bytes) => bytes,
+            Err(err) => return ReadOutcome::Unreadable { reason: err.to_string() },
+        };
+
+        match parse_store(&bytes) {
+            Ok(store) => ReadOutcome::Loaded(store),
+            Err(err) => ReadOutcome::Unreadable { reason: err.to_string() },
         }
     }
 
@@ -64,9 +95,19 @@ impl CredentialsStore {
 
         tracing::debug!("auth file changed on disk, reloading");
         self.disk_stamp = disk_stamp;
-        if let Some(fresh) = Self::read(&path).await {
-            self.users = fresh.users;
-            self.default_user = fresh.default_user;
+        match Self::read(&path).await {
+            ReadOutcome::Loaded(fresh) => {
+                self.users = fresh.users;
+                self.default_user = fresh.default_user;
+            }
+            ReadOutcome::Missing => {}
+            ReadOutcome::Unreadable { reason } => {
+                tracing::warn!(
+                    %reason,
+                    "keeping the in-memory accounts; the auth file on disk is unreadable"
+                );
+                backup_unreadable(&path).await;
+            }
         }
     }
 
@@ -282,17 +323,16 @@ impl CredentialsStore {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn resolve_default_id(&mut self) -> AuthResult<Option<Uuid>> {
+        // A default that points at an entry that is gone (removed elsewhere, or skipped
+        // while reading) falls back to any stored account instead of hiding all of them.
         let id = self
             .default_user
+            .filter(|id| self.users.contains_key(id))
             .or_else(|| self.users.keys().copied().next());
 
         let Some(id) = id else {
             return Ok(None);
         };
-
-        if !self.users.contains_key(&id) {
-            return Ok(None);
-        }
 
         if self.default_user != Some(id) {
             self.default_user = Some(id);
@@ -330,4 +370,51 @@ pub(crate) fn is_transient_auth_error(err: &AuthError) -> bool {
 fn stamp(path: &Path) -> Option<(SystemTime, u64)> {
     let meta = std::fs::metadata(path).ok()?;
     Some((meta.modified().ok()?, meta.len()))
+}
+
+/// Parses the auth file one account at a time. An entry whose `kind` (or any other field)
+/// this build cannot read is skipped with a warning; the other accounts stay usable. Only
+/// a file that is not a credentials document at all fails here.
+fn parse_store(bytes: &[u8]) -> Result<CredentialsStore, serde_json::Error> {
+    let raw: RawCredentialsStore = serde_json::from_slice(bytes)?;
+    let mut store = CredentialsStore::default();
+
+    for (key, value) in raw.users {
+        let Ok(id) = Uuid::parse_str(&key) else {
+            tracing::warn!(account = %key, "skipping an auth entry with an invalid account id");
+            continue;
+        };
+        match serde_json::from_value::<MinecraftAccount>(value) {
+            Ok(mut account) => {
+                // The map key is the identity of the entry; keep the two in step.
+                account.id = id;
+                store.users.insert(id, account);
+            }
+            Err(err) => {
+                tracing::warn!(%err, %id, "skipping an auth entry this build cannot read");
+            }
+        }
+    }
+
+    store.default_user = raw
+        .default_user
+        .as_deref()
+        .and_then(|key| Uuid::parse_str(key).ok())
+        .filter(|id| store.users.contains_key(id));
+
+    Ok(store)
+}
+
+/// Keeps a copy of an auth file that could not be read before the launcher saves over it,
+/// so its accounts can still be recovered by hand.
+async fn backup_unreadable(path: &Path) {
+    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+    let backup = path.with_file_name(format!("auth.json.unreadable-{stamp}.bak"));
+    match tokio::fs::copy(path, &backup).await {
+        Ok(_) => {
+            let _ = modula_io::set_owner_only(&backup);
+            tracing::warn!(path = %backup.display(), "kept a backup of the unreadable auth file");
+        }
+        Err(err) => tracing::warn!(%err, "could not back up the unreadable auth file"),
+    }
 }
