@@ -7,6 +7,7 @@ pub mod gpu;
 mod heal;
 mod launch;
 mod log_replay;
+pub mod modula_skins;
 pub(crate) mod natives;
 mod preflight;
 mod process;

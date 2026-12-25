@@ -9,6 +9,8 @@ pub enum ClusterFlag {
     LoaderUpdate,
     LastAccount,
     SkipAccountPrompt,
+    /// Absent means the bundled Modula Skins mod is on for the cluster
+    ModulaSkinsDisabled,
 }
 
 impl ClusterFlag {
@@ -20,6 +22,7 @@ impl ClusterFlag {
             Self::LoaderUpdate => "loader-update",
             Self::LastAccount => "last-account",
             Self::SkipAccountPrompt => "skip-account-prompt",
+            Self::ModulaSkinsDisabled => "modula-skins-disabled",
         }
     }
 }

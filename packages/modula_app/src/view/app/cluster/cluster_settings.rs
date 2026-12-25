@@ -23,8 +23,8 @@ use crate::hooks::{
     try_game_profile, use_available_bundles, use_cloud_sync, use_cluster_mutation, use_clusters,
     use_dispatch, use_game_profile, use_game_snapshot, use_graphics_backend, use_has_game_options,
     use_installs_snapshot, use_is_migration_source, use_java_runtimes, use_launcher,
-    use_loader_versions, use_migratable_routes, use_release_migration_checking,
-    use_settings_snapshot, use_shared_groups,
+    use_loader_versions, use_migratable_routes, use_modula_skins_enabled,
+    use_release_migration_checking, use_settings_snapshot, use_shared_groups,
 };
 use crate::i18n::{t, tf};
 use crate::layout::cluster_content;
@@ -41,6 +41,7 @@ use crate::view::app::settings::{
 };
 use crate::state::MigrationDirection;
 use modula_core::clusters::{DirTarget, rank_migration_sources, rank_migration_targets};
+use modula_core::game::modula_skins;
 
 use super::cluster_not_found;
 use super::imported_modpacks::ImportedModpacksSection;
@@ -274,6 +275,13 @@ impl Component for ClusterSettings {
                         }
                         .into_element(),
                     ))
+                    .child(
+                        ModulaSkinsRow {
+                            cluster_id,
+                            availability: modula_skins::availability(&cluster),
+                        }
+                        .into_element(),
+                    )
                     .append_children(shared_packs_row)
                     .append_children(take_bundles_row)
                     .append_children(copy_mod_files_row)
@@ -833,6 +841,72 @@ impl Component for SharedPacksRow {
             t("modula.cluster.settings.shared_packs.description"),
             toggle_controlled(enabled, on_toggle),
         )
+    }
+}
+
+#[derive(PartialEq)]
+struct ModulaSkinsRow {
+    cluster_id: i64,
+    availability: modula_skins::Availability,
+}
+
+impl Component for ModulaSkinsRow {
+    fn render(&self) -> impl IntoElement {
+        let cluster_id = self.cluster_id;
+        let availability = self.availability;
+        let enabled = use_modula_skins_enabled(cluster_id);
+        let game = use_game_snapshot();
+        let mutation = use_cluster_mutation();
+        let title = t("modula.cluster.settings.modula_skins.title");
+
+        if availability != modula_skins::Availability::Supported {
+            let reason = match availability {
+                modula_skins::Availability::NeedsFabric => {
+                    t("modula.cluster.settings.modula_skins.reason.needs_fabric")
+                }
+                modula_skins::Availability::UnsupportedVersion => {
+                    t("modula.cluster.settings.modula_skins.reason.unsupported_version")
+                }
+                modula_skins::Availability::NeedsNewerLoader => {
+                    t("modula.cluster.settings.modula_skins.reason.needs_loader")
+                }
+                modula_skins::Availability::Supported => unreachable!(),
+            };
+            return settings_row_disabled(
+                IconType::FaceSmile,
+                title,
+                reason,
+                toggle_controlled(false, (|()| {}).into()).disabled(true),
+            )
+            .into_element();
+        }
+
+        let busy = game.is_active(cluster_id) || game.is_launch_pending(cluster_id);
+        let disabled = busy || mutation_is_running(&mutation);
+        let description = if busy {
+            format!(
+                "{} {}",
+                t("modula.cluster.settings.modula_skins.description"),
+                t("modula.cluster.settings.modula_skins.running")
+            )
+        } else {
+            t("modula.cluster.settings.modula_skins.description").to_string()
+        };
+        let on_toggle: EventHandler<()> = (move |()| {
+            mutation.mutate(ClusterAction::SetModulaSkins {
+                cluster_id,
+                enabled: !enabled,
+            });
+        })
+        .into();
+
+        settings_row(
+            IconType::FaceSmile,
+            title,
+            description,
+            toggle_controlled(enabled, on_toggle).disabled(disabled),
+        )
+        .into_element()
     }
 }
 

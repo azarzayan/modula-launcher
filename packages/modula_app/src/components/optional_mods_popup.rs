@@ -136,6 +136,7 @@ fn entry_from_item(
         seen_status: SeenStatus::default(),
         bisect_role: None,
         locked: false,
+        managed: false,
         modpack: None,
         added_at: None,
         published_at: None,

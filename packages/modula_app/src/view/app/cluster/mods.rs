@@ -55,6 +55,10 @@ impl Component for ClusterMods {
         let skipped: HashSet<&String> = shadowed.copies.values().flatten().collect();
         for item in &mut items {
             item.locked = bisect.is_some();
+            item.managed = item
+                .hash
+                .as_ref()
+                .is_some_and(|hash| modula_core::game::modula_skins::is_bundled_hash(hash));
             item.modpack = item
                 .hash
                 .as_ref()

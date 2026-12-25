@@ -75,7 +75,7 @@ pub use cluster_content::{
 };
 pub use clusters::{
     GraphicsBackendQuery, use_cluster, use_clusters, use_graphics_backend, use_has_game_options,
-    use_shared_groups,
+    use_modula_skins_enabled, use_shared_groups,
 };
 pub use disable_warnings::{DisableWarningsQuery, disable_warnings, use_disable_warnings};
 pub use external_launchers::{external_launchers, use_external_launchers};

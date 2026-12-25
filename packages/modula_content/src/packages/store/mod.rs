@@ -543,6 +543,33 @@ impl PackageStore {
         Ok(row)
     }
 
+    /// Links a file the launcher ships itself; unlike a user drop it never
+    /// asks the providers what it is, only reading the jar's own manifest.
+    ///
+    /// An existing link is left alone so a name the user chose is kept.
+    #[tracing::instrument(level = "debug", skip(path, ctx), fields(cluster_id))]
+    pub async fn import_bundled_mod(
+        path: &Path,
+        hash: &str,
+        cluster_id: i64,
+        ctx: &ContentCtx,
+    ) -> ContentResult<ArtifactRow> {
+        let cluster = Self::get_cluster(cluster_id, ctx).await?;
+        ensure_takes_mods(ContentType::Mod, &cluster)?;
+
+        let row = cache_hashed_file(path, hash, ContentType::Mod, ctx).await?;
+        if artifact_dao::get_cluster_artifact(&ctx.db, cluster.id, &row.hash)
+            .await?
+            .is_none()
+        {
+            PackageStore::link_artifact(&row, &cluster, None, ctx).await?;
+        }
+        if !already_described(&row, ctx).await {
+            record_manifest(&row, ContentType::Mod, ctx).await?;
+        }
+        Ok(row)
+    }
+
     /// A whole drop at once so identifying twenty jars costs the two requests
     /// one jar would rather than forty
     ///

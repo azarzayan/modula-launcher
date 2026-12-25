@@ -405,6 +405,7 @@ pub(crate) fn make_row(
         seen_status: installed_info.map(|i| i.seen_status).unwrap_or_default(),
         bisect_role: None,
         locked: false,
+        managed: false,
         modpack: None,
         added_at: installed_info.and_then(|i| i.added_at.clone()),
         published_at: installed_info.and_then(|i| i.published_at.clone()),
@@ -832,7 +833,7 @@ impl Component for PackageManager {
             .collect();
         let deletable: Vec<String> = chosen
             .iter()
-            .filter(|p| p.installed && !p.in_bundle())
+            .filter(|p| p.installed && !p.in_bundle() && !p.managed)
             .filter_map(|p| p.hash.clone())
             .collect();
         let folder_deletable: Vec<(String, bool)> = chosen
@@ -843,7 +844,7 @@ impl Component for PackageManager {
         let bundled_deletable: Vec<PackageEntry> = chosen
             .iter()
             .filter(|_| content_type == ContentType::Mod)
-            .filter(|p| p.in_bundle() && p.opted_in && !p.deleted && !p.locked)
+            .filter(|p| p.in_bundle() && p.opted_in && !p.deleted && !p.locked && !p.managed)
             .cloned()
             .collect();
 
@@ -855,8 +856,10 @@ impl Component for PackageManager {
                 if bisecting {
                     return;
                 }
-                let targets: Vec<&PackageEntry> =
-                    chosen.iter().filter(|p| p.enabled != enabled).collect();
+                let targets: Vec<&PackageEntry> = chosen
+                    .iter()
+                    .filter(|p| p.enabled != enabled && !p.managed)
+                    .collect();
                 let actions: Vec<ClusterAction> = targets
                     .iter()
                     .filter_map(|p| toggle_action(p, cluster_id, content_type, enabled))
@@ -902,7 +905,7 @@ impl Component for PackageManager {
 
         let checkable: Vec<PackageCheck> = chosen
             .iter()
-            .filter(|p| p.update_checkable())
+            .filter(|p| p.update_checkable() && !p.managed)
             .filter_map(|p| {
                 Some(PackageCheck {
                     hash: p.hash.clone()?,

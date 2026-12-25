@@ -481,6 +481,9 @@ async fn start(
 
     let mods_in_cluster =
         crate::game::uses_cluster_mods_folder(cluster.mc_loader, loader_version_id, &custom_args);
+    let skins_plan =
+        crate::game::modula_skins::prepare_launch(&state.services, &cluster, loader_version_id)
+            .await;
 
     match crate::game::materialize_content(
         &state.services,
@@ -492,7 +495,18 @@ async fn start(
     )
     .await
     {
-        Ok(()) => {}
+        Ok(()) => {
+            if let Some(plan) = &skins_plan {
+                crate::game::modula_skins::reconcile_after_materialize(
+                    &state.services,
+                    &cluster,
+                    plan,
+                    mods_in_cluster,
+                    &cwd,
+                )
+                .await;
+            }
+        }
         Err(
             err @ crate::LauncherError::GameError(
                 GameError::ModCopyFailed(_) | GameError::ModLinkFailed(_),

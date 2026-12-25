@@ -12,7 +12,7 @@ use super::bundles::{
 use super::cluster_content::{
     ClusterContentQuery, FolderPacksQuery, MigratableRoutesQuery, ShadowedModsQuery,
 };
-use super::clusters::{ListClustersQuery, SharedGroupsQuery};
+use super::clusters::{ListClustersQuery, ModulaSkinsEnabledQuery, SharedGroupsQuery};
 use super::package_updates::PackageUpdatesQuery;
 use super::settings_profiles::{
     ClusterProfileQuery, ClusterSettingsQuery, GameProfileQuery, ListNamedProfilesQuery,
@@ -96,6 +96,11 @@ pub async fn invalidate_cluster_queries() {
     timed(
         "imported_modpacks",
         QueriesStorage::<ImportedModpacksQuery>::invalidate_all(),
+    )
+    .await;
+    timed(
+        "modula_skins_enabled",
+        QueriesStorage::<ModulaSkinsEnabledQuery>::invalidate_all(),
     )
     .await;
     tracing::debug!(
@@ -263,6 +268,10 @@ pub enum ClusterAction {
         cluster_id: ClusterId,
         enabled: bool,
     },
+    SetModulaSkins {
+        cluster_id: ClusterId,
+        enabled: bool,
+    },
     VerifyFiles {
         cluster_id: ClusterId,
     },
@@ -349,6 +358,7 @@ impl MutationCapability for ClusterMutation {
             | ClusterAction::SetBundlePackageEnabled { cluster_id, .. }
             | ClusterAction::SetBundlePackageRemoved { cluster_id, .. }
             | ClusterAction::SetDirTarget { cluster_id, .. }
+            | ClusterAction::SetModulaSkins { cluster_id, .. }
             | ClusterAction::VerifyFiles { cluster_id }
             | ClusterAction::DeleteInstance { cluster_id }
             | ClusterAction::ResetInstance { cluster_id }
@@ -522,6 +532,28 @@ impl MutationCapability for ClusterMutation {
                 .map_err(|err| modula_content::ContentError::InvalidData {
                     reason: err.to_string(),
                 }),
+            ClusterAction::SetModulaSkins {
+                cluster_id,
+                enabled,
+            } => {
+                if state.games.is_active(*cluster_id) {
+                    Err(modula_content::ContentError::InvalidData {
+                        reason: t("modula.mutations.blocked.game_before_modula_skins").to_string(),
+                    })
+                } else {
+                    let (state, cluster_id, enabled) = (state.clone(), *cluster_id, *enabled);
+                    crate::launcher::off_ui(async move {
+                        modula_core::game::modula_skins::set_enabled(&state, cluster_id, enabled)
+                            .await
+                    })
+                    .await
+                    .map_err(|err| {
+                        modula_content::ContentError::InvalidData {
+                            reason: err.to_string(),
+                        }
+                    })
+                }
+            }
             ClusterAction::VerifyFiles { cluster_id } => {
                 // Reports its own outcome not the generic failure toast a
                 // verify that finds nothing wrong is still a useful result
@@ -623,6 +655,16 @@ impl MutationCapability for ClusterMutation {
                                 state.clusters.set_cover_from_file(cluster.id, source).await
                         {
                             tracing::warn!(cluster_id = cluster.id, error = %err, "failed to store the instance cover");
+                        }
+
+                        let (skins_state, skins_id) = (state.clone(), cluster.id);
+                        if let Err(err) = crate::launcher::off_ui(async move {
+                            modula_core::game::modula_skins::ensure_now(&skins_state, skins_id)
+                                .await
+                        })
+                        .await
+                        {
+                            tracing::warn!(cluster_id = cluster.id, error = %err, "failed to install the bundled Modula Skins mod into the new instance");
                         }
 
                         let bundle_failure = if cluster.uses_bundles() {
@@ -727,6 +769,14 @@ impl MutationCapability for ClusterMutation {
                         .clusters
                         .set_stage(*cluster_id, modula_core::clusters::ClusterStage::NotReady)
                         .await;
+                    let (skins_state, skins_id) = (state.clone(), *cluster_id);
+                    if let Err(err) = crate::launcher::off_ui(async move {
+                        modula_core::game::modula_skins::ensure_now(&skins_state, skins_id).await
+                    })
+                    .await
+                    {
+                        tracing::warn!(cluster_id = *cluster_id, error = %err, "failed to update the bundled Modula Skins mod after changing the instance runtime");
+                    }
                 }
                 res
             }

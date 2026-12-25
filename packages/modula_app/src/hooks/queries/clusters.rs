@@ -91,3 +91,23 @@ pub fn use_has_game_options(game_dir: PathBuf) -> bool {
     let query = use_query(Query::new(game_dir, HasGameOptionsQuery));
     super::state::settled_or_loading(&query).unwrap_or(false)
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ModulaSkinsEnabledQuery;
+
+impl QueryCapability for ModulaSkinsEnabledQuery {
+    type Ok = bool;
+    type Err = LauncherError;
+    type Keys = i64;
+
+    async fn run(&self, cluster_id: &Self::Keys) -> Result<Self::Ok, Self::Err> {
+        let state = crate::launcher::state()?;
+        modula_core::game::modula_skins::is_enabled(&state, *cluster_id).await
+    }
+}
+
+/// On unless the instance opted out; assumed on while the query is loading
+pub fn use_modula_skins_enabled(cluster_id: i64) -> bool {
+    let query = use_query(Query::new(cluster_id, ModulaSkinsEnabledQuery));
+    super::state::settled_or_loading(&query).unwrap_or(true)
+}

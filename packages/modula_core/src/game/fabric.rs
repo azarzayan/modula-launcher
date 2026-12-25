@@ -22,6 +22,11 @@ fn parse_version(raw: &str) -> Option<Version> {
 }
 
 #[must_use]
+pub(crate) fn loader_at_least(raw: &str, min: (u32, u32, u32)) -> bool {
+    parse_version(raw).is_some_and(|v| v >= Version(min.0, min.1, min.2))
+}
+
+#[must_use]
 pub fn uses_cluster_mods_folder(
     loader: GameLoader,
     loader_version: Option<&str>,
@@ -140,6 +145,18 @@ mod tests {
         assert!(parse_version("0.9.0") < parse_version("0.15.0"));
         assert!(parse_version("0.16.5") > parse_version("0.15.0"));
         assert_eq!(parse_version("0.15"), Some(Version(0, 15, 0)));
+    }
+
+    #[test]
+    fn loader_at_least_compares_numerically() {
+        assert!(loader_at_least("0.20.1", (0, 20, 1)));
+        assert!(loader_at_least("0.20.2", (0, 20, 1)));
+        assert!(loader_at_least("0.21.0-rc.1", (0, 20, 1)));
+        assert!(loader_at_least("1.0.0", (0, 20, 1)));
+        assert!(!loader_at_least("0.19.9", (0, 20, 1)));
+        assert!(!loader_at_least("0.20", (0, 20, 1)));
+        assert!(!loader_at_least("", (0, 20, 1)));
+        assert!(!loader_at_least("latest", (0, 20, 1)));
     }
 
     #[test]

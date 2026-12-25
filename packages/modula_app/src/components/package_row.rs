@@ -92,6 +92,8 @@ pub struct PackageEntry {
     pub essential: Option<&'static EssentialPackage>,
     pub bisect_role: Option<BisectRole>,
     pub locked: bool,
+    /// Bundled mod owned by an instance setting, not the Mods list
+    pub managed: bool,
     pub modpack: Option<String>,
     /// RFC 3339 so string order matches time order
     pub added_at: Option<String>,
@@ -165,6 +167,18 @@ impl PackageEntry {
                 colors::fg_secondary(),
             )),
         }
+    }
+
+    pub fn managed_badge(&self) -> Option<Element> {
+        self.managed.then(|| {
+            badge(
+                Icon::new(IconType::Lock01)
+                    .size(12.)
+                    .color(colors::fg_secondary())
+                    .into_element(),
+                t("modula.cluster.mods.managed_in_settings").to_string(),
+            )
+        })
     }
 
     pub fn bisect_badge(&self) -> Option<Element> {
@@ -272,7 +286,7 @@ impl Component for PackageRow {
 
         let on_toggle: EventHandler<()> = {
             let action = toggle_action(&item, cluster_id, self.content_type, !item.enabled)
-                .filter(|_| !item.locked);
+                .filter(|_| !item.locked && !item.managed);
             let item = item.clone();
             let warnings = disable_warnings(&warnings_query);
             let pending_disable = use_disable_confirm();
@@ -372,6 +386,9 @@ pub(crate) fn toggle_action(
     content_type: ContentType,
     enabled: bool,
 ) -> Option<ClusterAction> {
+    if item.managed {
+        return None;
+    }
     if let Some((name, _)) = item.folder_pack() {
         return Some(ClusterAction::SetFolderPackEnabled {
             cluster_id,
@@ -448,6 +465,9 @@ pub(crate) fn set_enabled_action(
 }
 
 pub(crate) fn bundled_delete_action(item: &PackageEntry, cluster_id: i64) -> Option<ClusterAction> {
+    if item.managed {
+        return None;
+    }
     if let Some(bundle_name) = item.bundle_name.clone() {
         return Some(ClusterAction::SetBundlePackageRemoved {
             cluster_id,
@@ -622,7 +642,7 @@ pub fn package_context_menu(
     }
 
     if let Some(on_bundled) =
-        on_bundled.filter(|_| item.in_bundle() && item.opted_in && !item.locked)
+        on_bundled.filter(|_| item.in_bundle() && item.opted_in && !item.locked && !item.managed)
     {
         menu = if item.deleted {
             menu.separator().action(
@@ -645,6 +665,7 @@ pub fn package_context_menu(
     });
     if item.installed
         && !item.in_bundle()
+        && !item.managed
         && let Some(hash) = delete_key
     {
         let name = item.name.clone();
@@ -696,7 +717,7 @@ fn list_card(
         .child(package_info(item, package_type, cluster_id, icon))
         .maybe_child(on_copies.map(|on_press| copies_button(copies, on_press)))
         .child(meta_size(item.size))
-        .child(toggle_controlled(item.enabled, on_toggle).disabled(item.locked))
+        .child(toggle_controlled(item.enabled, on_toggle).disabled(item.locked || item.managed))
         .maybe_child(on_context.map(kebab_button))
         .into_element()
 }
@@ -781,6 +802,7 @@ pub(crate) fn grid_card(
     let badged = item.is_outdated()
         || item.copy_status.is_some()
         || item.bisect_role.is_some()
+        || item.managed
         || item.modpack.is_some()
         || item.recency_badge().is_some()
         || on_copies.is_some();
@@ -803,6 +825,7 @@ pub(crate) fn grid_card(
             .maybe_child(item.is_outdated().then(outdated_badge))
             .maybe_child(item.copy_badge())
             .maybe_child(item.bisect_badge())
+            .maybe_child(item.managed_badge())
             .maybe_child(item.recency_badge())
             .into_element()
     });
@@ -1124,6 +1147,7 @@ fn package_info(
                         .maybe_child(item.is_outdated().then(outdated_badge))
                         .maybe_child(item.copy_badge())
                         .maybe_child(item.bisect_badge())
+                        .maybe_child(item.managed_badge())
                         .maybe_child(item.recency_badge()),
                 )
                 .maybe(!byline.is_empty(), |el| {
