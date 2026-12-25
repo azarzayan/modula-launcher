@@ -566,6 +566,9 @@ pub async fn start_launcher(
     }
 
     crate::hooks::invalidate_profile_queries().await;
+    // Queries that ran before the launcher handle existed failed with `NotInitialized`
+    // and were cached; refresh auth now so saved accounts show without waiting for sync
+    crate::hooks::invalidate_auth_queries(None).await;
     crate::updater::spawn_update_check(auto_update, state.services.events.clone());
     Ok(())
 }

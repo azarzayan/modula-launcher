@@ -210,6 +210,8 @@ async fn modula_account_is_mirrored_and_becomes_default_when_none_exists() {
         .unwrap();
     assert_eq!(again.id, renamed.id);
     assert_eq!(store.default_user, Some(renamed.id));
+    assert_eq!(store.list_accounts().len(), 1);
+    assert!(store.get_account(renamed.id).is_some());
 }
 
 #[tokio::test]
@@ -235,6 +237,8 @@ async fn website_sync_does_not_steal_the_default_from_another_account() {
         .unwrap();
     assert_eq!(store.default_user, Some(modula.id));
     assert!(store.get_account(msa_id).is_some());
+    assert!(store.get_account(modula.id).is_some());
+    assert_eq!(store.list_accounts().len(), 2);
 }
 
 #[tokio::test]
@@ -284,6 +288,36 @@ async fn modula_account_survives_a_reload() {
         reloaded.resolve_default_id().await.unwrap(),
         Some(modula.id)
     );
+}
+
+#[tokio::test]
+async fn startup_sync_keeps_a_saved_modula_account() {
+    let _guard = isolate_launcher_dir();
+
+    let mut store = CredentialsStore::default();
+    let modula = store
+        .upsert_modula_account_and_save("NoveOp".into(), false)
+        .await
+        .unwrap();
+
+    // Next launch: the store is read from disk and the startup sync mirrors the same
+    // username again. The account must stay listed, active and untouched on disk.
+    let mut reloaded = CredentialsStore::load().await.unwrap();
+    let again = reloaded
+        .upsert_modula_account_and_save("NoveOp".into(), false)
+        .await
+        .unwrap();
+    assert_eq!(again.id, modula.id);
+    assert_eq!(reloaded.list_accounts().len(), 1);
+    assert!(reloaded.get_account(modula.id).is_some());
+    assert_eq!(
+        reloaded.resolve_default_id().await.unwrap(),
+        Some(modula.id)
+    );
+
+    let persisted = CredentialsStore::load().await.unwrap();
+    assert_eq!(persisted.list_accounts().len(), 1);
+    assert!(persisted.get_account(modula.id).is_some());
 }
 
 #[tokio::test]

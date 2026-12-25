@@ -220,8 +220,10 @@ impl CredentialsStore {
                 .get(&account.id)
                 .is_some_and(|u| u.username == account.username);
 
-        self.users.retain(|_, u| u.kind != AccountKind::Modula);
+        // The exact same Modula entry is already stored: leave it untouched, otherwise
+        // dropping every Modula entry below would remove it without re-inserting it
         if !keep_existing {
+            self.users.retain(|_, u| u.kind != AccountKind::Modula);
             self.users.insert(account.id, account.clone());
         }
 
