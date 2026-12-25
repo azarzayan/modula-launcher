@@ -811,15 +811,54 @@ async fn is_primary_pack(
     let Some(linked) = cluster.linked_modpack_hash.as_deref() else {
         return false;
     };
-    if linked == artifact_hash {
-        return true;
-    }
-    let Some((provider, project_id)) = project else {
-        return false;
+    let same_pack = if linked == artifact_hash {
+        true
+    } else {
+        let Some((provider, project_id)) = project else {
+            return false;
+        };
+        match modpacks::cluster_modpack(cluster.id, content).await {
+            Ok(Some(release)) => release.provider == provider && release.project_id == project_id,
+            _ => false,
+        }
     };
-    match modpacks::cluster_modpack(cluster.id, content).await {
-        Ok(Some(release)) => release.provider == provider && release.project_id == project_id,
-        _ => false,
+    if !same_pack {
+        return false;
+    }
+    // A link alone does not prove the pack is still there: after an interrupted or
+    // damaged install the instance can keep its linked hash with no tracked files.
+    // In that case let the modpack be added again instead of pointing at Modpack Updates.
+    if !cluster_has_tracked_content(cluster.id, &content.db).await {
+        tracing::info!(
+            cluster_id = cluster.id,
+            "linked modpack has no tracked files left; allowing it to be added again"
+        );
+        return false;
+    }
+    true
+}
+
+async fn cluster_has_tracked_content(cluster_id: i64, db: &sqlx::SqlitePool) -> bool {
+    let artifacts = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM cluster_artifacts WHERE cluster_id = ?",
+    )
+    .bind(cluster_id)
+    .fetch_one(db)
+    .await;
+    match artifacts {
+        Ok(0) => {}
+        // Any tracked file, or a database error, keeps the old guard in place.
+        Ok(_) | Err(_) => return true,
+    }
+    match sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM cluster_bundle_overrides WHERE cluster_id = ?",
+    )
+    .bind(cluster_id)
+    .fetch_one(db)
+    .await
+    {
+        Ok(count) => count > 0,
+        Err(_) => true,
     }
 }
 
@@ -911,6 +950,66 @@ mod tests {
         assert_eq!(packs.len(), 1);
         assert_eq!(packs[0].provider, None);
         assert_eq!(packs[0].icon_url, None);
+    }
+
+    #[tokio::test]
+    async fn emptied_cluster_counts_as_having_no_primary_pack() {
+        use modula_db::dao::cluster as cluster_dao;
+        use modula_db::models::NewCluster;
+
+        let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("../modula_db/migrations")
+            .run(&pool)
+            .await
+            .unwrap();
+        let mut new_cluster = |name: &'static str| NewCluster {
+            name,
+            folder_name: name,
+            mc_version: "26.2",
+            mc_loader: 4,
+            mc_loader_version: Some("0.20.1"),
+            setting_profile_name: None,
+            stage: 0,
+            kind: 2,
+            user_created: 1,
+            description: None,
+            tags: "[]",
+            cover_path: None,
+        };
+        let emptied = cluster_dao::insert(&pool, &new_cluster("emptied"))
+            .await
+            .unwrap();
+        let installed = cluster_dao::insert(&pool, &new_cluster("installed"))
+            .await
+            .unwrap();
+
+        // No tracked files and no overrides: the pack can be added to this instance again.
+        assert!(!cluster_has_tracked_content(emptied.id, &pool).await);
+
+        // A tracked file, or even just an override (every mod turned off), keeps the pack linked.
+        sqlx::query(
+            "INSERT INTO cluster_bundle_overrides (cluster_id, bundle_name, package_id, override_type) VALUES (?, 'modpack', 'pkg', 'removed')",
+        )
+        .bind(emptied.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(cluster_has_tracked_content(emptied.id, &pool).await);
+
+        sqlx::query(
+            "INSERT INTO artifacts (hash, content_type, path, file_name, size_bytes) VALUES ('h', 0, '/tmp/a.jar', 'a.jar', 10)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO cluster_artifacts (cluster_id, hash, cluster_file_name, enabled, bundle_name, package_id) VALUES (?, 'h', 'a.jar', 1, 'modpack', 'pkg')",
+        )
+        .bind(installed.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(cluster_has_tracked_content(installed.id, &pool).await);
     }
 
     fn cluster(kind: modula_cluster::ClusterKind, loader_version: Option<&str>) -> Cluster {

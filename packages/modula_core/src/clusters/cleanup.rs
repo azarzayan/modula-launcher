@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use modula_cluster::ClusterKind;
 use modula_common::paths;
+use modula_content::modpacks::MODPACK_BUNDLE_NAME;
 use sqlx::SqlitePool;
 
 use crate::{LauncherResult, LauncherState};
@@ -63,16 +64,26 @@ async fn remove_legacy_jars_in_dir(dir: &Path) -> usize {
     removed
 }
 
+/// Deletes legacy upstream OneClient/Polyfrost bundle state. Bundle names owned
+/// by Modula's modpack system — the primary pack (`modpack`), a second copy of it
+/// (`modpack-2`, ...) and packs added to an instance (`modpack:<provider>:<project>`,
+/// `modpack:file:<slug>`) — are kept, so modpacks survive every startup.
 async fn clear_bundle_tables(pool: &SqlitePool) -> Result<usize, sqlx::Error> {
-    let artifacts = sqlx::query(
-        r#"
-        DELETE FROM cluster_artifacts
-        WHERE bundle_name IS NOT NULL
-           OR package_id = ?
-           OR LOWER(cluster_file_name) LIKE 'oneclient%'
-           OR LOWER(cluster_file_name) LIKE 'polyplus%'
-        "#,
-    )
+    let modpack = MODPACK_BUNDLE_NAME;
+    let imported = format!("{modpack}:%");
+    let second = format!("{modpack}-%");
+
+    let artifacts = sqlx::query(concat!(
+        "DELETE FROM cluster_artifacts ",
+        "WHERE (bundle_name IS NOT NULL AND NOT (",
+        "bundle_name = ? OR bundle_name LIKE ? OR bundle_name LIKE ?)) ",
+        "   OR package_id = ? ",
+        "   OR LOWER(cluster_file_name) LIKE 'oneclient%' ",
+        "   OR LOWER(cluster_file_name) LIKE 'polyplus%'"
+    ))
+    .bind(modpack)
+    .bind(&imported)
+    .bind(&second)
     .bind(LEGACY_POLYPLUS_PROJECT_ID)
     .execute(pool)
     .await?
@@ -82,15 +93,24 @@ async fn clear_bundle_tables(pool: &SqlitePool) -> Result<usize, sqlx::Error> {
         .execute(pool)
         .await?;
 
+    // Only drop legacy bundle state; modpack overrides/choices/optional-mods rows
+    // belong to instances the user still has and must survive every startup.
     for sql in [
-        "DELETE FROM bundles",
-        "DELETE FROM cluster_bundle_overrides",
-        "DELETE FROM cluster_bundle_choices",
-        "DELETE FROM cluster_bundle_type_opt_outs",
-        "DELETE FROM cluster_optional_mods",
+        "DELETE FROM cluster_bundle_overrides WHERE NOT (bundle_name = ? OR bundle_name LIKE ? OR bundle_name LIKE ?)",
+        "DELETE FROM cluster_bundle_choices WHERE NOT (bundle_name = ? OR bundle_name LIKE ? OR bundle_name LIKE ?)",
+        "DELETE FROM cluster_bundle_type_opt_outs WHERE NOT (bundle_name = ? OR bundle_name LIKE ? OR bundle_name LIKE ?)",
+        "DELETE FROM cluster_optional_mods WHERE NOT (bundle_name = ? OR bundle_name LIKE ? OR bundle_name LIKE ?)",
     ] {
-        sqlx::query(sql).execute(pool).await?;
+        sqlx::query(sql)
+            .bind(modpack)
+            .bind(&imported)
+            .bind(&second)
+            .execute(pool)
+            .await?;
     }
+
+    // The remote bundle catalog backs the retired upstream OneClient bundles only.
+    sqlx::query("DELETE FROM bundles").execute(pool).await?;
 
     Ok(artifacts)
 }
@@ -277,6 +297,202 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(remaining_mods, 1);
+    }
+
+    #[tokio::test]
+    async fn keeps_modpack_bundle_state_when_clearing_legacy_bundles() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("../modula_db/migrations")
+            .run(&pool)
+            .await
+            .unwrap();
+
+        let cluster = cluster_dao::insert(
+            &pool,
+            &NewCluster {
+                name: "Pack",
+                folder_name: "pack",
+                mc_version: "26.2",
+                mc_loader: 4,
+                mc_loader_version: Some("0.20.1"),
+                setting_profile_name: None,
+                stage: 0,
+                kind: 2,
+                user_created: 1,
+                description: None,
+                tags: "[]",
+                cover_path: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        for (hash, file_name) in [
+            ("h-legacy", "Core.jar"),
+            ("h-polyplus", "polyplus-2.5.0.jar"),
+            ("h-primary", "sodium.jar"),
+            ("h-second", "iris.jar"),
+            ("h-imported", "lithium.jar"),
+            ("h-user", "user-mod.jar"),
+        ] {
+            sqlx::query(
+                "INSERT INTO artifacts (hash, content_type, path, file_name, size_bytes) VALUES (?, 0, ?, ?, 10)",
+            )
+            .bind(hash)
+            .bind(format!("/tmp/{file_name}"))
+            .bind(file_name)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        for (hash, file_name, bundle_name, package_id) in [
+            ("h-legacy", "Core.jar", Some("Core"), Some("LEGACY1")),
+            ("h-polyplus", "polyplus-2.5.0.jar", None, None),
+            ("h-primary", "sodium.jar", Some("modpack"), Some("AANobbMI")),
+            ("h-second", "iris.jar", Some("modpack-2"), Some("YL57xq9U")),
+            (
+                "h-imported",
+                "lithium.jar",
+                Some("modpack:modrinth:P7dR8mSH"),
+                Some("gvQqBUqZ"),
+            ),
+            ("h-user", "user-mod.jar", None, Some("USERMOD1")),
+        ] {
+            sqlx::query(
+                "INSERT INTO cluster_artifacts (cluster_id, hash, cluster_file_name, enabled, bundle_name, package_id) VALUES (?, ?, ?, 1, ?, ?)",
+            )
+            .bind(cluster.id)
+            .bind(hash)
+            .bind(file_name)
+            .bind(bundle_name)
+            .bind(package_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        for (bundle_name, package_id) in [
+            ("Core", "LEGACY1"),
+            ("modpack", "AANobbMI"),
+            ("modpack-2", "YL57xq9U"),
+            ("modpack:modrinth:P7dR8mSH", "gvQqBUqZ"),
+        ] {
+            sqlx::query(
+                "INSERT INTO cluster_bundle_overrides (cluster_id, bundle_name, package_id, override_type) VALUES (?, ?, ?, 'removed')",
+            )
+            .bind(cluster.id)
+            .bind(bundle_name)
+            .bind(package_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        for bundle_name in ["Core", "modpack", "modpack:modrinth:P7dR8mSH"] {
+            sqlx::query(
+                "INSERT INTO cluster_bundle_choices (cluster_id, bundle_name, accepted) VALUES (?, ?, 1)",
+            )
+            .bind(cluster.id)
+            .bind(bundle_name)
+            .execute(&pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO cluster_bundle_type_opt_outs (cluster_id, bundle_name, content_type) VALUES (?, ?, 0)",
+            )
+            .bind(cluster.id)
+            .bind(bundle_name)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        for (bundle_name, package_id) in [("Core", "LEGACY1"), ("modpack", "AANobbMI")] {
+            sqlx::query(
+                "INSERT INTO cluster_optional_mods (cluster_id, bundle_name, package_id, bundle_version_id, seen_status) VALUES (?, ?, ?, 'v1', 0)",
+            )
+            .bind(cluster.id)
+            .bind(bundle_name)
+            .bind(package_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO bundles (remote_path, mc_version, mc_loader, file_name, disk_path) VALUES ('core.zip', '26.2', 4, 'core.zip', '/tmp/core.zip')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let removed = clear_bundle_tables(&pool).await.unwrap();
+        assert_eq!(removed, 2);
+
+        let kept_artifacts: Vec<String> = sqlx::query_scalar(
+            "SELECT cluster_file_name FROM cluster_artifacts WHERE cluster_id = ? ORDER BY cluster_file_name",
+        )
+        .bind(cluster.id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            kept_artifacts,
+            vec![
+                "iris.jar",
+                "lithium.jar",
+                "sodium.jar",
+                "user-mod.jar"
+            ]
+        );
+
+        let kept_overrides: Vec<String> = sqlx::query_scalar(
+            "SELECT bundle_name FROM cluster_bundle_overrides WHERE cluster_id = ? ORDER BY bundle_name",
+        )
+        .bind(cluster.id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            kept_overrides,
+            vec!["modpack", "modpack-2", "modpack:modrinth:P7dR8mSH"]
+        );
+
+        let kept_choices: Vec<String> = sqlx::query_scalar(
+            "SELECT bundle_name FROM cluster_bundle_choices WHERE cluster_id = ? ORDER BY bundle_name",
+        )
+        .bind(cluster.id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(kept_choices, vec!["modpack", "modpack:modrinth:P7dR8mSH"]);
+
+        let kept_opt_outs: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM cluster_bundle_type_opt_outs WHERE cluster_id = ? AND bundle_name LIKE 'modpack%'",
+        )
+        .bind(cluster.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(kept_opt_outs, 2);
+        let legacy_opt_outs: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM cluster_bundle_type_opt_outs WHERE bundle_name = 'Core'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(legacy_opt_outs, 0);
+
+        let kept_optional: Vec<String> = sqlx::query_scalar(
+            "SELECT bundle_name FROM cluster_optional_mods WHERE cluster_id = ?",
+        )
+        .bind(cluster.id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(kept_optional, vec!["modpack"]);
+
+        let catalog_rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bundles")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(catalog_rows, 0);
     }
 
     #[tokio::test]
