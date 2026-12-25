@@ -17,6 +17,6 @@ pub use data::{
 pub use diagnostics::{AuthErrorGuidance, AuthErrorSample, diagnose_auth_error, preview_samples};
 pub use error::{AuthError, AuthResult, MinecraftAuthError, MinecraftAuthStep};
 pub use msa::PendingBrowserLogin;
-pub use offline::{offline_account, offline_uuid, validate_offline_username};
+pub use offline::{modula_account, offline_account, offline_uuid, validate_offline_username};
 pub use service::{AuthService, MICROSOFT_LOGIN_PROGRESS};
 pub use store::CredentialsStore;

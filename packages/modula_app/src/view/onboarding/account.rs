@@ -1,10 +1,10 @@
 use freya::prelude::*;
-use modula_auth::MinecraftAccount;
+use modula_auth::{AccountKind, MinecraftAccount};
 
 use crate::components::{
-    Avatar, Button, Icon, IconType, use_microsoft_login, use_offline_account_dialog,
+    Avatar, Button, Icon, IconType, LinkCardVariant, ModulaAccountLinkCard, use_microsoft_login,
 };
-use crate::hooks::{try_default_account, use_current_account};
+use crate::hooks::{try_accounts, try_default_account, use_accounts, use_current_account};
 use crate::i18n::t;
 use crate::routes::Route;
 use crate::theme::{colors, rounded, text_size};
@@ -18,12 +18,32 @@ pub struct OnboardingAccount;
 
 impl Component for OnboardingAccount {
     fn render(&self) -> impl IntoElement {
-        let account_query = use_current_account();
+        let accounts_query = use_accounts();
+        let default_query = use_current_account();
         let msa = use_microsoft_login();
-        let offline = use_offline_account_dialog();
 
-        let account = try_default_account(&account_query);
-        let has_account = account.is_some();
+        let accounts = try_accounts(&accounts_query).unwrap_or_default();
+        let default_account = try_default_account(&default_query);
+        let active = default_account.or_else(|| accounts.first().cloned());
+        let linked = accounts.iter().any(MinecraftAccount::is_modula);
+        let has_microsoft = accounts.iter().any(MinecraftAccount::is_microsoft);
+        let has_account = active.is_some();
+
+        let mut body: Vec<Element> = Vec::new();
+        if let Some(account) = &active {
+            body.push(account_preview(account).into_element());
+        }
+        if !linked {
+            // The Modula account is the main path; Microsoft sign-in stays available next to it.
+            body.push(ModulaAccountLinkCard::new(LinkCardVariant::Onboarding).into_element());
+        }
+        if !has_account && !has_microsoft {
+            let start = msa.clone();
+            body.push(
+                microsoft_option(msa.pending, msa.error.clone(), move |_| start.start())
+                    .into_element(),
+            );
+        }
 
         let content = rect()
             .vertical()
@@ -33,20 +53,7 @@ impl Component for OnboardingAccount {
                 t("modula.onboarding.account.title"),
                 t("modula.onboarding.account.subtitle"),
             ))
-            .child(match &account {
-                Some(account) => account_preview(account).into_element(),
-                None => {
-                    let start = msa.clone();
-                    let open_offline = offline.clone();
-                    sign_in_card(
-                        msa.pending,
-                        msa.error.clone(),
-                        move |_| start.start(),
-                        move |_| open_offline.open(),
-                    )
-                    .into_element()
-                }
-            })
+            .children(body)
             .into_element();
 
         let page = onboarding_page(
@@ -75,16 +82,23 @@ impl Component for OnboardingAccount {
             .width(Size::fill())
             .height(Size::fill())
             .child(page)
-            .maybe_child(offline.popup())
             .maybe_child(msa.popup())
     }
 }
 
+fn kind_label(kind: AccountKind) -> &'static str {
+    match kind {
+        AccountKind::Microsoft => "Microsoft",
+        AccountKind::Offline => t("modula.settings.accounts.kind.offline"),
+        AccountKind::Modula => t("modula.settings.accounts.kind.modula"),
+    }
+}
+
 fn account_preview(account: &MinecraftAccount) -> impl IntoElement {
-    let kind_text = if account.is_offline() {
-        t("modula.settings.accounts.kind.offline")
+    let subtitle = if account.is_modula() {
+        t("modula.onboarding.account.connected").to_string()
     } else {
-        "Microsoft"
+        format!("{} · {}", kind_label(account.kind), account.id)
     };
     rect()
         .horizontal()
@@ -118,7 +132,7 @@ fn account_preview(account: &MinecraftAccount) -> impl IntoElement {
                         )
                         .child(
                             label()
-                                .text(format!("{kind_text} · {}", account.id))
+                                .text(subtitle)
                                 .font_size(text_size(12.))
                                 .color(colors::fg_secondary()),
                         ),
@@ -127,44 +141,44 @@ fn account_preview(account: &MinecraftAccount) -> impl IntoElement {
         .into_element()
 }
 
-fn sign_in_card(
+fn microsoft_option(
     pending: bool,
     error: Option<String>,
-    on_add_microsoft: impl FnMut(Event<PressEventData>) + 'static,
-    on_add_offline: impl FnMut(Event<PressEventData>) + 'static,
+    on_sign_in: impl FnMut(Event<PressEventData>) + 'static,
 ) -> impl IntoElement {
     rect()
         .vertical()
-        .spacing(12.)
-        .cross_align(Alignment::Start)
+        .width(Size::fill())
+        .spacing(10.)
+        .padding(Gaps::new_symmetric(14., 16.))
+        .corner_radius(rounded(12.))
+        .background(ui::glass_card())
+        .border(ui::border_all_color(1., ui::glass_border_color()))
         .child(
-            rect()
-                .horizontal()
-                .width(Size::fill())
-                .content(Content::wrap_spacing(10.))
-                .spacing(10.)
-                .child(
-                    Button::new()
-                        .primary()
-                        .large()
-                        .enabled(!pending)
-                        .on_press(on_add_microsoft)
-                        .child(Icon::new(IconType::Globe01).size(16.))
-                        .text(if pending {
-                            t("modula.onboarding.account.signing_in")
-                        } else {
-                            t("modula.onboarding.account.add")
-                        }),
-                )
-                .child(
-                    Button::new()
-                        .secondary()
-                        .large()
-                        .enabled(!pending)
-                        .on_press(on_add_offline)
-                        .child(Icon::new(IconType::Plus).size(16.))
-                        .text(t("modula.settings.accounts.add_offline")),
-                ),
+            label()
+                .text(t("modula.onboarding.account.microsoft_title"))
+                .font_size(text_size(14.))
+                .font_weight(FontWeight::SEMI_BOLD)
+                .color(colors::fg_primary()),
+        )
+        .child(
+            label()
+                .text(t("modula.onboarding.account.microsoft_body"))
+                .font_size(text_size(12.))
+                .color(colors::fg_secondary()),
+        )
+        .child(
+            Button::new()
+                .secondary()
+                .large()
+                .enabled(!pending)
+                .on_press(on_sign_in)
+                .child(Icon::new(IconType::Globe01).size(15.))
+                .text(if pending {
+                    t("modula.onboarding.account.signing_in")
+                } else {
+                    t("modula.onboarding.account.microsoft_action")
+                }),
         )
         .maybe_child(error.map(|message| {
             rect()

@@ -176,6 +176,11 @@ pub fn auth_file() -> PathsResult<PathBuf> {
     Ok(config_dir()?.join("auth.json"))
 }
 
+/// Session for the launcher's link to a Modula website account (holds tokens, so it is private).
+pub fn website_skin_file() -> PathsResult<PathBuf> {
+    Ok(config_dir()?.join("modula_website.json"))
+}
+
 pub fn themes_dir() -> PathsResult<PathBuf> {
     Ok(config_dir()?.join("themes"))
 }

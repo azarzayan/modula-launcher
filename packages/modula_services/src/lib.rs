@@ -6,6 +6,7 @@ mod packets;
 pub mod party;
 mod rest;
 mod session;
+pub mod website_skin;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

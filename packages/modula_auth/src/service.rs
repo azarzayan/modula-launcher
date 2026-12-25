@@ -202,6 +202,25 @@ impl AuthService {
             .await
     }
 
+    /// Mirrors the linked Modula website account into the local account list.
+    #[tracing::instrument(skip(self), fields(username = %username))]
+    pub async fn upsert_modula_account(
+        &self,
+        username: String,
+        prefer_default: bool,
+    ) -> AuthResult<MinecraftAccount> {
+        self.store()
+            .await
+            .upsert_modula_account_and_save(username, prefer_default)
+            .await
+    }
+
+    /// Drops the Modula account after the launcher is unlinked from the website.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn remove_modula_accounts(&self) -> AuthResult<()> {
+        self.store().await.remove_modula_accounts_and_save().await
+    }
+
     pub async fn list_accounts(&self) -> Vec<MinecraftAccount> {
         self.store().await.list_accounts()
     }

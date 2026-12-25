@@ -104,6 +104,10 @@ impl Component for Startup {
                 Route::Home {}
             } else if stale {
                 Route::OnboardingTerms {}
+            } else if crate::modula_link::has_boot_callback() {
+                // Started by the website callback while the launcher was closed: open
+                // Accounts so the link card picks the callback up and finishes linking.
+                Route::SettingsAccounts {}
             } else {
                 Route::Home {}
             };

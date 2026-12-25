@@ -2,10 +2,18 @@ use chrono::{TimeDelta, Utc};
 use modula_auth::{AccountKind, CredentialsStore, offline_account, offline_uuid};
 use uuid::Uuid;
 
-fn isolate_launcher_dir() {
+/// Points the process-wide launcher dir at a fresh temp dir. The returned guard serialises
+/// tests that touch it: they run in parallel in one process, and a reload must not read a
+/// dir another test just switched to.
+fn isolate_launcher_dir() -> std::sync::MutexGuard<'static, ()> {
+    static DIR_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let guard = DIR_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     modula_common::paths::set_launcher_dir(
         std::env::temp_dir().join(format!("modula-auth-test-{}", Uuid::new_v4())),
     );
+    guard
 }
 
 fn fake_microsoft_account(username: &str) -> modula_auth::MinecraftAccount {
@@ -29,7 +37,7 @@ fn offline_uuid_matches_vanilla_algorithm() {
 
 #[tokio::test]
 async fn offline_account_allowed_without_microsoft() {
-    isolate_launcher_dir();
+    let _guard = isolate_launcher_dir();
 
     let mut store = CredentialsStore::default();
     let offline = store.add_offline_account("Steve".into()).unwrap();
@@ -45,7 +53,7 @@ async fn offline_account_allowed_without_microsoft() {
 
 #[tokio::test]
 async fn offline_account_allowed_when_microsoft_exists() {
-    isolate_launcher_dir();
+    let _guard = isolate_launcher_dir();
 
     let mut store = CredentialsStore::default();
     let msa = fake_microsoft_account("MsaUser");
@@ -58,7 +66,7 @@ async fn offline_account_allowed_when_microsoft_exists() {
 
 #[tokio::test]
 async fn default_offline_survives_when_last_microsoft_removed() {
-    isolate_launcher_dir();
+    let _guard = isolate_launcher_dir();
 
     let mut store = CredentialsStore::default();
     let msa = fake_microsoft_account("MsaUser");
@@ -111,7 +119,7 @@ fn token_expiring_imminently_counts_as_expired() {
 
 #[tokio::test]
 async fn default_account_returns_expired_token_without_refreshing() {
-    isolate_launcher_dir();
+    let _guard = isolate_launcher_dir();
 
     let mut store = CredentialsStore::default();
     let mut msa = fake_microsoft_account("MsaUser");
@@ -133,7 +141,7 @@ async fn default_account_returns_expired_token_without_refreshing() {
 
 #[tokio::test]
 async fn signed_out_account_stays_listed_and_default() {
-    isolate_launcher_dir();
+    let _guard = isolate_launcher_dir();
 
     let mut store = CredentialsStore::default();
     let msa = fake_microsoft_account("MsaUser");
@@ -171,4 +179,104 @@ fn offline_accounts_never_need_sign_in() {
     account.signed_out = true;
 
     assert!(!account.needs_sign_in());
+}
+
+#[tokio::test]
+async fn modula_account_is_mirrored_and_becomes_default_when_none_exists() {
+    let _guard = isolate_launcher_dir();
+
+    let mut store = CredentialsStore::default();
+    let first = store
+        .upsert_modula_account_and_save("Steve".into(), false)
+        .await
+        .unwrap();
+    assert_eq!(first.kind, AccountKind::Modula);
+    assert_eq!(store.default_user, Some(first.id));
+
+    // A new username replaces the old entry instead of adding a second Modula account
+    let renamed = store
+        .upsert_modula_account_and_save("Alex".into(), true)
+        .await
+        .unwrap();
+    assert_eq!(renamed.username, "Alex");
+    assert_ne!(renamed.id, first.id);
+    assert_eq!(store.list_accounts().len(), 1);
+    assert_eq!(store.default_user, Some(renamed.id));
+
+    // Syncing the same username again is a no-op that keeps the default slot
+    let again = store
+        .upsert_modula_account_and_save("Alex".into(), false)
+        .await
+        .unwrap();
+    assert_eq!(again.id, renamed.id);
+    assert_eq!(store.default_user, Some(renamed.id));
+}
+
+#[tokio::test]
+async fn website_sync_does_not_steal_the_default_from_another_account() {
+    let _guard = isolate_launcher_dir();
+
+    let mut store = CredentialsStore::default();
+    let msa = fake_microsoft_account("MsaUser");
+    let msa_id = msa.id;
+    store.users.insert(msa_id, msa);
+    store.default_user = Some(msa_id);
+
+    let modula = store
+        .upsert_modula_account_and_save("Steve".into(), false)
+        .await
+        .unwrap();
+    assert_eq!(store.default_user, Some(msa_id));
+
+    // A fresh link from the launcher does make it active
+    let modula = store
+        .upsert_modula_account_and_save("Steve".into(), true)
+        .await
+        .unwrap();
+    assert_eq!(store.default_user, Some(modula.id));
+    assert!(store.get_account(msa_id).is_some());
+}
+
+#[tokio::test]
+async fn modula_username_cannot_collide_with_another_account() {
+    let _guard = isolate_launcher_dir();
+
+    let mut store = CredentialsStore::default();
+    let msa = fake_microsoft_account("MsaUser");
+    store.users.insert(msa.id, msa);
+
+    let err = store
+        .upsert_modula_account_and_save("msauser".into(), true)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, modula_auth::AuthError::DuplicateUsername { .. }),
+        "{err}"
+    );
+    assert_eq!(store.list_accounts().len(), 1);
+    assert_eq!(store.default_user, None);
+}
+
+#[tokio::test]
+async fn removing_modula_accounts_drops_only_the_modula_entry() {
+    let _guard = isolate_launcher_dir();
+
+    let mut store = CredentialsStore::default();
+    let msa = fake_microsoft_account("MsaUser");
+    let msa_id = msa.id;
+    store.users.insert(msa_id, msa);
+    let modula = store
+        .upsert_modula_account_and_save("Steve".into(), true)
+        .await
+        .unwrap();
+    assert_eq!(store.default_user, Some(modula.id));
+
+    store.remove_modula_accounts_and_save().await.unwrap();
+    assert_eq!(store.list_accounts().len(), 1);
+    assert!(store.get_account(msa_id).is_some());
+    assert_eq!(store.default_user, Some(msa_id));
+
+    // Unlinking twice is harmless
+    store.remove_modula_accounts_and_save().await.unwrap();
+    assert_eq!(store.list_accounts().len(), 1);
 }

@@ -228,6 +228,10 @@ pub fn use_storage_scan_progress() -> Option<StorageScanProgress> {
         .clone()
 }
 
+pub fn use_modula_skin() -> Option<crate::state::ModulaSkinState> {
+    use_radio(AppChannel::ModulaSkin).read().modula_skin.clone()
+}
+
 pub fn use_pending_launch() -> Option<String> {
     use_radio(AppChannel::PendingLaunch)
         .read()

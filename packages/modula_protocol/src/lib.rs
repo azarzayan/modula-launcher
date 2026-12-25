@@ -13,6 +13,8 @@ pub const SCHEME: &str = "modula-dev";
 pub const SCHEME: &str = "modula";
 
 const LAUNCH_HOST: &str = "launch";
+/// The website sends the browser back here after a Modula account is linked.
+const LINK_HOST: &str = "link";
 
 const FOLDER: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
@@ -42,6 +44,21 @@ pub fn parse_launch_url(raw: &str) -> Option<String> {
 
     let folder = percent_decode_str(path).decode_utf8().ok()?;
     launch_folder(&folder)
+}
+
+/// The callback the website redirects to once the account is linked.
+#[must_use]
+pub fn link_url() -> String {
+    format!("{SCHEME}://{LINK_HOST}")
+}
+
+/// Whether `raw` is the `{SCHEME}://link` callback (an optional trailing slash is tolerated).
+#[must_use]
+pub fn parse_link_url(raw: &str) -> bool {
+    let Some((scheme, rest)) = raw.trim().split_once("://") else {
+        return false;
+    };
+    scheme.eq_ignore_ascii_case(SCHEME) && rest.trim_end_matches('/').eq_ignore_ascii_case(LINK_HOST)
 }
 
 /// Accepts a single folder name, never a path
@@ -108,6 +125,18 @@ mod tests {
                 "{bad:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_link_callback_is_recognised() {
+        assert!(parse_link_url(&link_url()));
+        assert!(parse_link_url(&format!("{SCHEME}://link/")));
+        assert!(parse_link_url(&format!("{}://LINK", SCHEME.to_uppercase())));
+        assert!(!parse_link_url(&format!("{SCHEME}://link/extra")));
+        assert!(!parse_link_url(&format!("{SCHEME}://launch/link")));
+        assert!(!parse_link_url("https://link"));
+        assert!(!parse_link_url(&format!("{SCHEME}://link?x=1")));
+        assert!(!parse_link_url(""));
     }
 
     #[test]

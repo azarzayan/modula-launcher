@@ -120,6 +120,9 @@ impl Component for AccountHeader {
             (Some(account), false) if account.is_microsoft() => {
                 t("modula.components.control_center.microsoft_account")
             }
+            (Some(account), false) if account.is_modula() => {
+                t("modula.components.control_center.modula_account")
+            }
             (Some(_), false) => t("modula.components.control_center.offline_account"),
             (None, false) if loading => t("modula.components.control_center.checking_accounts"),
             (None, false) => t("modula.components.control_center.no_account"),

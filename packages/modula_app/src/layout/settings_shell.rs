@@ -75,6 +75,7 @@ fn search_index() -> Vec<SearchItem> {
 pub enum SettingsTab {
     MinecraftSettings,
     Accounts,
+    Skins,
     LauncherSettings,
     Java,
     Storage,
@@ -90,6 +91,7 @@ impl SettingsTab {
         match self {
             Self::MinecraftSettings => t("modula.layout.settings.tab.minecraft"),
             Self::Accounts => t("modula.layout.settings.tab.accounts"),
+            Self::Skins => t("modula.layout.settings.tab.skins"),
             Self::LauncherSettings => t("modula.layout.settings.tab.launcher"),
             Self::Java => "Java",
             Self::Storage => t("modula.layout.settings.tab.storage"),
@@ -105,6 +107,7 @@ impl SettingsTab {
         match self {
             Self::MinecraftSettings => IconType::Sliders04,
             Self::Accounts => IconType::Users01,
+            Self::Skins => IconType::FaceSmile,
             Self::LauncherSettings => IconType::Rocket02,
             Self::Java => IconType::CodeSnippet02,
             Self::Storage => IconType::Database01,
@@ -120,6 +123,7 @@ impl SettingsTab {
         match self {
             Self::MinecraftSettings => Some(Route::SettingsMinecraft {}),
             Self::Accounts => Some(Route::SettingsAccounts {}),
+            Self::Skins => Some(Route::SettingsSkins {}),
             Self::LauncherSettings => Some(Route::SettingsLauncher {}),
             Self::Java => Some(Route::SettingsJava {}),
             Self::Storage => Some(Route::SettingsStorage {}),
@@ -152,7 +156,11 @@ fn groups() -> [SettingsGroup; 3] {
         },
         SettingsGroup {
             label: t("modula.layout.settings.group.game"),
-            tabs: &[SettingsTab::MinecraftSettings, SettingsTab::Accounts],
+            tabs: &[
+                SettingsTab::MinecraftSettings,
+                SettingsTab::Accounts,
+                SettingsTab::Skins,
+            ],
         },
         SettingsGroup {
             label: t("modula.layout.settings.group.about"),
@@ -168,6 +176,7 @@ fn route_tab(route: &Route) -> SettingsTab {
     match route {
         Route::SettingsMinecraft {} => SettingsTab::MinecraftSettings,
         Route::SettingsAccounts {} => SettingsTab::Accounts,
+        Route::SettingsSkins {} => SettingsTab::Skins,
         Route::SettingsLauncher {} => SettingsTab::LauncherSettings,
         Route::SettingsJava {} => SettingsTab::Java,
         Route::SettingsStorage {} => SettingsTab::Storage,

@@ -86,6 +86,10 @@ pub fn use_ipc_commands() {
                         platform::focus_window();
                         dispatch.request_share_import(code);
                     }
+                    IpcCommand::Link => {
+                        platform::focus_window();
+                        crate::modula_link::notify_callback();
+                    }
                     IpcCommand::Logs => {
                         platform::focus_window();
                         let running = dispatch.station().peek().game.running_clusters().min();

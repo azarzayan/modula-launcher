@@ -22,6 +22,8 @@ const BUSY: &str = "Modula Launcher is busy running a command line task, try aga
 pub enum IpcCommand {
     Launch(String),
     ImportShare(String),
+    /// The website redirected back after linking a Modula account.
+    Link,
     Focus,
     Close,
     Logs,

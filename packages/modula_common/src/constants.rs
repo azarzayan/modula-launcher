@@ -12,7 +12,12 @@ pub const MICROSOFT_CLIENT_ID: &str = match option_env!("MODULA_MICROSOFT_CLIENT
 pub const MINECRAFT_SCOPES: &str = "XboxLive.SignIn XboxLive.offline_access";
 pub const CURSEFORGE_API_KEY: &str = "$2a$10$IGEMfvoHtJlM6nhGaW78wORjRek6gemerVGrj83wCopZmvrUMRwVq";
 pub const DISCORD_CLIENT_ID: &str = "1495332929008828547";
-pub const WEBSITE_URL: &str = "https://modulamc.in";
+/// Canonical host of the Modula website.
+///
+/// Must be `www.`: the apex domain answers every request (API included) with a 308 to `www`,
+/// and the HTTP client drops the `Authorization` header when a redirect changes host, which
+/// made every signed-in website request fail with 401. API calls have to start at `www`.
+pub const WEBSITE_URL: &str = "https://www.modulamc.in";
 /// GitHub `owner/repo` slug (no scheme). Build GitHub URLs from this at runtime with
 /// `format!("https://github.com/{GITHUB_REPO}/...")`; `option_env!` values cannot be
 /// concatenated in a `const`.

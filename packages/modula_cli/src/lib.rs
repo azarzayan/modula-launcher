@@ -50,7 +50,7 @@ pub struct Cli {
     #[arg(long, value_name = "CODE", allow_hyphen_values = true)]
     pub share: Option<String>,
 
-    /// A modula://launch/<folder> or modula://share/<code> link
+    /// A modula://launch/<folder>, modula://share/<code> or modula://link callback
     #[arg(value_name = "URL", hide = true)]
     pub url: Option<String>,
 
@@ -101,11 +101,20 @@ impl Cli {
             .or_else(|| self.url.as_deref().and_then(parse_share_url))
     }
 
+    /// Whether the bare argument is the website's `{SCHEME}://link` callback.
+    #[must_use]
+    pub fn is_link_callback(&self) -> bool {
+        self.url
+            .as_deref()
+            .is_some_and(modula_protocol::parse_link_url)
+    }
+
     #[must_use]
     pub fn window_request(&self) -> ipc::IpcCommand {
         match (self.launch_folder(), self.share_code()) {
             (Some(folder), _) => ipc::IpcCommand::Launch(folder),
             (None, Some(code)) => ipc::IpcCommand::ImportShare(code),
+            (None, None) if self.is_link_callback() => ipc::IpcCommand::Link,
             (None, None) => ipc::IpcCommand::Focus,
         }
     }
@@ -610,6 +619,21 @@ mod tests {
         assert_eq!(
             parse(&["--launch", "pack"]).window_request(),
             ipc::IpcCommand::Launch("pack".into()),
+        );
+    }
+
+    #[test]
+    fn the_link_callback_asks_for_a_link_not_just_focus() {
+        let url = modula_protocol::link_url();
+        let cli = parse(&[&url]);
+        assert!(cli.is_link_callback());
+        assert_eq!(cli.launch_folder(), None);
+        assert_eq!(cli.share_code(), None);
+        assert_eq!(cli.window_request(), ipc::IpcCommand::Link);
+        assert!(!parse(&[]).is_link_callback());
+        assert!(
+            !parse(&[&format!("{}://link/extra", modula_protocol::SCHEME)])
+                .is_link_callback()
         );
     }
 

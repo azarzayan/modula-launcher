@@ -1,14 +1,15 @@
 use chrono::{DateTime, Utc};
 use freya::animation::{AnimNum, Function, OnFinish, use_animation};
 use freya::prelude::*;
+use freya::radio::use_radio_station;
 use modula_auth::{AccountKind, MinecraftAccount};
 use uuid::Uuid;
 
 use super::{section_header, settings_page};
 use crate::Route;
 use crate::components::{
-    Avatar, Button, Icon, IconType, MicrosoftLogin, PlayerModel, use_microsoft_login,
-    use_offline_account_dialog,
+    Avatar, Button, Icon, IconType, LinkCardVariant, MicrosoftLogin, ModulaAccountLinkCard,
+    PlayerModel, use_microsoft_login,
 };
 use crate::hooks::{
     RefreshAccountKeys, RemoveAccountKeys, SetDefaultAccountKeys, try_accounts,
@@ -17,6 +18,8 @@ use crate::hooks::{
 };
 use crate::i18n::t;
 use crate::layout::SearchItem;
+use crate::platform;
+use crate::state::{AppChannel, AppState};
 use crate::theme::{colors, rounded, text_size};
 use crate::ui::border_all_color;
 
@@ -35,7 +38,6 @@ impl Component for SettingsAccounts {
         let default_query = use_current_account();
 
         let msa = use_microsoft_login();
-        let offline = use_offline_account_dialog();
         let set_default = use_set_default_account();
         let remove = use_remove_account();
         let refresh = use_refresh_account();
@@ -43,8 +45,11 @@ impl Component for SettingsAccounts {
         let accounts = try_accounts(&accounts_query).unwrap_or_default();
         let default_account = try_default_account(&default_query);
         let default_id = default_account.as_ref().map(|a| a.id);
+        // The Modula account is a read-only mirror of the website (username and skins are
+        // managed there); Microsoft accounts are still added and signed in here.
+        let linked = accounts.iter().any(MinecraftAccount::is_modula);
 
-        let mut rows: Vec<Element> = accounts
+        let rows: Vec<Element> = accounts
             .iter()
             .map(|account| {
                 AccountRow {
@@ -62,39 +67,62 @@ impl Component for SettingsAccounts {
                 .into_element()
             })
             .collect();
-        if rows.is_empty() {
-            rows.push(empty_state());
-        }
+        let has_rows = !rows.is_empty();
+
+        let on_manage: EventHandler<Event<PressEventData>> =
+            EventHandler::new(|_| platform::open_url(&crate::modula_link::manage_url()));
+        let on_add_microsoft = {
+            let msa = msa.clone();
+            move |_| msa.start()
+        };
+
+        // Keep the account rows in a single fixed slot: the rows appear once the account
+        // query settles, and shifting the children after them would remount the link card
+        // below (cancelling a link started from the website callback).
+        let accounts_section = rect()
+            .vertical()
+            .width(Size::fill())
+            .spacing(8.)
+            .maybe_child(
+                has_rows.then(|| {
+                    section_header(t("modula.settings.accounts.section.your_accounts"))
+                }),
+            )
+            .children(rows);
 
         settings_page()
             .child(hero(
                 default_account,
+                linked,
                 msa.pending,
                 msa.error.clone(),
-                {
-                    let offline = offline.clone();
-                    move |_| offline.open()
-                },
-                {
-                    let msa = msa.clone();
-                    move |_| msa.start()
-                },
+                on_manage,
+                on_add_microsoft,
             ))
-            .child(section_header(t(
-                "modula.settings.accounts.section.your_accounts",
-            )))
-            .children(rows)
-            .maybe_child(offline.popup())
+            .child(accounts_section)
+            .maybe_child((!linked).then(connect_section))
             .maybe_child(msa.popup())
             .into_element()
     }
 }
 
+fn connect_section() -> Element {
+    rect()
+        .vertical()
+        .width(Size::fill())
+        .spacing(8.)
+        .padding(Gaps::new(8., 0., 0., 0.))
+        .child(section_header(t("modula.settings.skins.section.account")))
+        .child(ModulaAccountLinkCard::new(LinkCardVariant::Settings))
+        .into_element()
+}
+
 fn hero(
     account: Option<MinecraftAccount>,
+    linked: bool,
     microsoft_pending: bool,
     error: Option<String>,
-    on_open_offline: impl FnMut(Event<PressEventData>) + 'static,
+    on_manage: EventHandler<Event<PressEventData>>,
     on_add_microsoft: impl FnMut(Event<PressEventData>) + 'static,
 ) -> impl IntoElement {
     let (name, subtitle) = match &account {
@@ -108,6 +136,8 @@ fn hero(
             t("modula.settings.accounts.hero.no_account_hint"),
         ),
     };
+    let is_modula = account.as_ref().is_some_and(MinecraftAccount::is_modula);
+    let has_account = account.is_some();
 
     rect()
         .horizontal()
@@ -157,15 +187,22 @@ fn hero(
                         .width(Size::fill())
                         .spacing(8.)
                         .child(
-                            // The two buttons overflow the ~245px beside the model at the 800px minimum so they wrap
                             rect()
                                 .horizontal()
                                 .width(Size::fill())
                                 .content(Content::wrap_spacing(8.))
                                 .spacing(8.)
-                                .child(
+                                .maybe_child((has_account && linked).then(|| {
                                     Button::new()
                                         .primary()
+                                        .on_press(on_manage)
+                                        .child(Icon::new(IconType::LinkExternal01).size(16.))
+                                        .text(t("modula.account_link.manage"))
+                                        .into_element()
+                                }))
+                                .child(
+                                    Button::new()
+                                        .secondary()
                                         .enabled(!microsoft_pending)
                                         .on_press(on_add_microsoft)
                                         .child(Icon::new(IconType::Globe01).size(16.))
@@ -174,15 +211,15 @@ fn hero(
                                         } else {
                                             t("modula.settings.accounts.add_microsoft")
                                         }),
-                                )
-                                .child(
-                                    Button::new()
-                                        .secondary()
-                                        .on_press(on_open_offline)
-                                        .child(Icon::new(IconType::Plus).size(16.))
-                                        .text(t("modula.settings.accounts.add_offline")),
                                 ),
                         )
+                        .maybe_child(is_modula.then(|| {
+                            hint_line(
+                                IconType::InfoCircle,
+                                t("modula.account_link.read_only_hint").to_string(),
+                                colors::fg_secondary(),
+                            )
+                        }))
                         .map(error, |el, msg| {
                             el.child(hint_line(IconType::AlertTriangle, msg, colors::danger()))
                         }),
@@ -291,11 +328,13 @@ impl Component for AccountRow {
         let refresh = self.refresh;
 
         let is_microsoft = self.kind == AccountKind::Microsoft;
+        let is_modula = self.kind == AccountKind::Modula;
         let signed_out = is_microsoft && self.signed_out;
         // A signed-out entry has no token left to call expired
         let expired = is_microsoft && !signed_out && self.expires <= Utc::now();
         let identity_opacity = if signed_out { SIGNED_OUT_OPACITY } else { 1. };
         let sign_in = self.sign_in.clone();
+        let station = use_radio_station::<AppState, AppChannel>();
 
         let mut refreshing = use_state(|| false);
         let is_refreshing = *refreshing.read();
@@ -461,6 +500,10 @@ impl Component for AccountRow {
                     .tooltip(t("modula.settings.accounts.remove"))
                     .on_press(move |e: Event<PressEventData>| {
                         e.stop_propagation();
+                        if is_modula {
+                            // Removing the Modula account unlinks the website; drop its skin too.
+                            crate::modula_skin::clear(station);
+                        }
                         remove.mutate(RemoveAccountKeys { id });
                     })
                     .child(
@@ -477,6 +520,7 @@ fn kind_label(kind: AccountKind) -> &'static str {
     match kind {
         AccountKind::Microsoft => "Microsoft",
         AccountKind::Offline => t("modula.settings.accounts.kind.offline"),
+        AccountKind::Modula => t("modula.settings.accounts.kind.modula"),
     }
 }
 
@@ -536,36 +580,13 @@ fn badge(icon: impl IntoElement, text: String, border: Color, fg: Color) -> impl
         .into_element()
 }
 
-fn empty_state() -> Element {
-    rect()
-        .vertical()
-        .width(Size::fill())
-        .center()
-        .padding(Gaps::new_all(32.))
-        .spacing(8.)
-        .corner_radius(rounded(12.))
-        .background(colors::page_elevated())
-        .child(
-            Icon::new(IconType::Users01)
-                .size(32.)
-                .color(colors::fg_secondary()),
-        )
-        .child(
-            label()
-                .text(t("modula.settings.accounts.empty"))
-                .font_size(text_size(14.))
-                .color(colors::fg_secondary()),
-        )
-        .into_element()
-}
-
 inventory::submit! {
     SearchItem {
         id: "nav.accounts",
         icon: IconType::Users01,
         title: "modula.layout.settings.tab.accounts",
         description: "modula.layout.search.nav.accounts.description",
-        keywords: &["account", "login", "microsoft", "msa", "offline"],
+        keywords: &["account", "login", "microsoft", "msa", "offline", "modula", "website"],
         route: Route::SettingsAccounts {},
     }
 }

@@ -283,11 +283,20 @@ impl MutationCapability for RemoveAccountMutation {
     async fn run(&self, keys: &Self::Keys) -> Result<Self::Ok, Self::Err> {
         let state = crate::launcher::state()?;
         let (auth, id) = (state.auth.clone(), keys.id);
+        // Removing the linked Modula account unlinks the launcher from the website too.
+        let was_modula = auth
+            .get_account(id)
+            .await
+            .is_some_and(|account| account.is_modula());
         crate::launcher::off_ui(async move {
             modula_core::accounts::leave_party_before_sign_out(&auth, id).await;
         })
         .await;
-        Ok(state.auth.remove_account(keys.id).await?)
+        let removed = state.auth.remove_account(keys.id).await?;
+        if was_modula {
+            modula_services::website_skin::unlink().await;
+        }
+        Ok(removed)
     }
 
     async fn on_settled(&self, keys: &Self::Keys, result: &Result<Self::Ok, Self::Err>) {

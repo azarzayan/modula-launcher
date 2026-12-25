@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use bytes::Bytes;
 use freya::radio::RadioChannel;
 use modula_common::domain::ProviderId;
 use modula_content::packages::release_migration::ReleaseMigrationPlan;
@@ -31,6 +32,7 @@ pub enum AppChannel {
     ReleaseMigration,
     CloudSync,
     Share,
+    ModulaSkin,
 }
 
 impl RadioChannel<AppState> for AppChannel {}
@@ -59,6 +61,17 @@ pub struct AppState {
     pub release_migration_checking: HashSet<i64>,
     pub cloud_sync: CloudSyncState,
     pub shares: HashMap<i64, ShareProgress>,
+    /// Active skin of the linked Modula website account, worn by the launcher's own
+    /// player previews (dock avatar, Accounts hero, account switcher).
+    pub modula_skin: Option<ModulaSkinState>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModulaSkinState {
+    pub skin_id: String,
+    pub skin_url: String,
+    pub slim: bool,
+    pub bytes: Bytes,
 }
 
 #[derive(Clone, Debug, PartialEq)]

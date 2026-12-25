@@ -17,6 +17,8 @@ mod launcher;
 mod layout;
 pub mod loader_update;
 pub mod microsoft_java;
+pub mod modula_link;
+pub mod modula_skin;
 mod motion;
 mod notifications;
 pub mod platform;

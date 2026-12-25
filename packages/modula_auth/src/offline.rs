@@ -38,6 +38,23 @@ pub fn validate_offline_username(username: &str) -> AuthResult<()> {
     Ok(())
 }
 
+/// The local entry for a linked Modula website account. It launches like an offline
+/// account under the username claimed on the website, so it carries no tokens and
+/// never expires.
+#[tracing::instrument(level = "debug", fields(username = %username))]
+pub fn modula_account(username: String) -> MinecraftAccount {
+    tracing::info!("creating Modula account");
+    MinecraftAccount {
+        id: offline_uuid(&username),
+        username,
+        access_token: String::new(),
+        refresh_token: String::new(),
+        expires: Utc::now() + Duration::days(3650),
+        kind: AccountKind::Modula,
+        signed_out: false,
+    }
+}
+
 #[tracing::instrument(level = "debug", fields(username = %username))]
 pub fn offline_account(username: String) -> MinecraftAccount {
     tracing::info!("creating offline account");

@@ -7,6 +7,9 @@ use uuid::Uuid;
 pub enum AccountKind {
     Microsoft,
     Offline,
+    /// Mirrors the Modula website account the launcher is linked to. Plays like an
+    /// offline account under the username claimed on the website; never refreshes.
+    Modula,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -35,6 +38,10 @@ impl MinecraftAccount {
 
     pub fn is_offline(&self) -> bool {
         self.kind == AccountKind::Offline
+    }
+
+    pub fn is_modula(&self) -> bool {
+        self.kind == AccountKind::Modula
     }
 
     pub fn needs_sign_in(&self) -> bool {

@@ -22,6 +22,12 @@ impl QueryCapability for FetchPlayerProfileQuery {
     type Keys = PlayerProfileQueryKeys;
 
     async fn run(&self, keys: &Self::Keys) -> Result<Self::Ok, Self::Err> {
+        // An empty uuid is the preview sentinel: callers that pass their own skin bytes
+        // (the skin studio, the website skin gallery) must not trigger a Mojang lookup.
+        if keys.uuid.trim().is_empty() {
+            return Ok(PlayerProfileView::placeholder());
+        }
+
         let access_token = keys.access_token.clone();
 
         let state = crate::launcher::state()?;

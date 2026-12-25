@@ -245,20 +245,22 @@ impl Component for AccountRow {
                             .max_lines(1)
                             .color(colors::fg_primary()),
                     )
-                    .maybe_child((active || self.account.is_offline()).then(|| {
-                        let status = match (active, self.account.is_offline()) {
-                            (true, true) => format!(
-                                "{} · {}",
-                                t("modula.components.account_switcher.active"),
-                                t("modula.settings.accounts.kind.offline"),
+                    .maybe_child((active || self.account.is_offline() || self.account.is_modula()).then(|| {
+                        let kind = if self.account.is_modula() {
+                            Some(t("modula.settings.accounts.kind.modula"))
+                        } else if self.account.is_offline() {
+                            Some(t("modula.settings.accounts.kind.offline"))
+                        } else {
+                            None
+                        };
+                        let status = match (active, kind) {
+                            (true, Some(kind)) => format!(
+                                "{} · {kind}",
+                                t("modula.components.account_switcher.active")
                             ),
-                            (true, false) => {
-                                t("modula.components.account_switcher.active").to_string()
-                            }
-                            (false, true) => {
-                                t("modula.settings.accounts.kind.offline").to_string()
-                            }
-                            (false, false) => String::new(),
+                            (true, None) => t("modula.components.account_switcher.active").to_string(),
+                            (false, Some(kind)) => kind.to_string(),
+                            (false, None) => String::new(),
                         };
                         label()
                             .text(status)

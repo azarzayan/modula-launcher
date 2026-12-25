@@ -8,7 +8,7 @@ use modula_common::paths;
 
 use crate::data::{AccountKind, MinecraftAccount};
 use crate::error::{AuthError, AuthResult};
-use crate::offline::{offline_account, validate_offline_username};
+use crate::offline::{modula_account, offline_account, validate_offline_username};
 
 #[derive(Debug, serde::Serialize, serde::Deserialize, Default)]
 pub struct CredentialsStore {
@@ -141,6 +141,81 @@ impl CredentialsStore {
             self.default_user = Some(account.id);
         }
         Ok(account)
+    }
+
+    /// Keeps exactly one entry for the linked Modula account, mirroring the username claimed
+    /// on the website. `prefer_default` makes it the active account (a fresh link); otherwise
+    /// it only takes the default slot when nothing else holds it.
+    #[tracing::instrument(level = "debug", skip(self), fields(username = %username))]
+    pub async fn upsert_modula_account_and_save(
+        &mut self,
+        username: String,
+        prefer_default: bool,
+    ) -> AuthResult<MinecraftAccount> {
+        validate_offline_username(&username)?;
+
+        if self
+            .users
+            .values()
+            .any(|u| u.kind != AccountKind::Modula && u.username.eq_ignore_ascii_case(&username))
+        {
+            return Err(AuthError::DuplicateUsername { username });
+        }
+
+        let account = modula_account(username);
+        let existing_modula: Vec<Uuid> = self
+            .users
+            .iter()
+            .filter(|(_, u)| u.kind == AccountKind::Modula)
+            .map(|(id, _)| *id)
+            .collect();
+        let previous_default = self.default_user;
+        let previous_default_was_modula = previous_default
+            .and_then(|id| self.users.get(&id))
+            .is_some_and(|u| u.kind == AccountKind::Modula);
+        let keep_existing = existing_modula == [account.id]
+            && self
+                .users
+                .get(&account.id)
+                .is_some_and(|u| u.username == account.username);
+
+        self.users.retain(|_, u| u.kind != AccountKind::Modula);
+        if !keep_existing {
+            self.users.insert(account.id, account.clone());
+        }
+
+        if prefer_default
+            || previous_default.is_none()
+            || previous_default_was_modula
+            || previous_default.is_some_and(|id| !self.users.contains_key(&id))
+        {
+            self.default_user = Some(account.id);
+        }
+        let default_changed = self.default_user != previous_default;
+
+        if !keep_existing || default_changed {
+            self.save().await?;
+        }
+        Ok(account)
+    }
+
+    /// Forgets the Modula account when the launcher is unlinked from the website.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn remove_modula_accounts_and_save(&mut self) -> AuthResult<()> {
+        let before = self.users.len();
+        self.users.retain(|_, u| u.kind != AccountKind::Modula);
+        if self.users.len() == before {
+            return Ok(());
+        }
+
+        if self
+            .default_user
+            .is_some_and(|id| !self.users.contains_key(&id))
+        {
+            self.default_user = self.users.keys().copied().next();
+        }
+        self.save().await?;
+        Ok(())
     }
 
     #[tracing::instrument(level = "debug", skip_all, fields(%account.id))]

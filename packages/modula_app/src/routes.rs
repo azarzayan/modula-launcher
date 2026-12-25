@@ -21,7 +21,7 @@ use crate::view::{
         settings::{
             SettingsAccounts, SettingsApis, SettingsAppearance, SettingsChangelog,
             SettingsDeveloper, SettingsJava, SettingsLanguage, SettingsLauncher, SettingsMinecraft,
-            SettingsStorage, SettingsThemeEditor,
+            SettingsSkins, SettingsStorage, SettingsThemeEditor,
         },
     },
     onboarding::{
@@ -123,6 +123,8 @@ pub enum Route {
                 SettingsMinecraft {},
                 #[route("/app/settings/accounts")]
                 SettingsAccounts {},
+                #[route("/app/settings/skins")]
+                SettingsSkins {},
                 #[route("/app/settings/launcher")]
                 SettingsLauncher {},
                 #[route("/app/settings/java")]
@@ -185,6 +187,7 @@ impl Route {
             Route::SettingsThemeEditor { .. } => t("modula.routes.settings_theme_editor"),
             Route::SettingsMinecraft { .. } => t("modula.routes.settings_minecraft"),
             Route::SettingsAccounts { .. } => t("modula.routes.settings_accounts"),
+            Route::SettingsSkins { .. } => t("modula.routes.settings_skins"),
             Route::SettingsLauncher { .. } => t("modula.routes.settings_launcher"),
             Route::SettingsJava { .. } => t("modula.routes.settings_java"),
             Route::SettingsStorage { .. } => t("modula.routes.settings_storage"),

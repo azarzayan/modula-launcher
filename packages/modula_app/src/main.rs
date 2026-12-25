@@ -23,6 +23,7 @@ struct ModulaApp {
     start_maximized: bool,
     boot_launch: Cell<Option<String>>,
     boot_share: Cell<Option<String>>,
+    boot_link: Cell<bool>,
 }
 
 impl App for ModulaApp {
@@ -40,11 +41,15 @@ impl App for ModulaApp {
 
         let boot_launch = self.boot_launch.take();
         let boot_share = self.boot_share.take();
+        let boot_link = self.boot_link.take();
 
         use_hook(|| {
             platform::register_main_window(Platform::window_id());
             #[cfg(target_os = "macos")]
             platform::macos::handle_dock_reopen();
+            if boot_link {
+                modula_app::modula_link::notify_callback();
+            }
         });
 
         let actions = use_hook(move || {
@@ -78,6 +83,7 @@ impl App for ModulaApp {
                         Ok(()) => {
                             startup.sync_bundles();
                             startup.start_cloud_sync();
+                            modula_app::modula_link::startup_sync(station);
                             Actions::check_sessions();
                             microsoft_java::spawn_auto_install();
                         }
@@ -289,6 +295,10 @@ fn main() {
 
     let start_maximized = settings.start_maximized;
     let show_tray_icon = settings.show_tray_icon;
+    let boot_link = cli.is_link_callback();
+    if boot_link {
+        modula_app::modula_link::mark_boot_callback();
+    }
 
     platform::set_main_window_config(move || {
         main_window_config(
@@ -297,6 +307,7 @@ fn main() {
                 start_maximized,
                 boot_launch: Cell::new(None),
                 boot_share: Cell::new(None),
+                boot_link: Cell::new(false),
             },
             start_maximized,
         )
@@ -308,6 +319,7 @@ fn main() {
             start_maximized,
             boot_launch: Cell::new(cli.launch_folder()),
             boot_share: Cell::new(cli.share_code()),
+            boot_link: Cell::new(boot_link),
         },
         start_maximized,
     );
@@ -344,6 +356,38 @@ fn main() {
     launch(launch_config);
 }
 
+const INITIAL_WINDOW_WIDTH: f64 = 1200.;
+const INITIAL_WINDOW_HEIGHT: f64 = 800.;
+
+/// Center the main window on the primary monitor (falls back to the first available monitor).
+fn center_on_primary_monitor(
+    attrs: freya::winit::window::WindowAttributes,
+    event_loop: &freya::winit::event_loop::ActiveEventLoop,
+    width: f64,
+    height: f64,
+) -> freya::winit::window::WindowAttributes {
+    let Some(monitor) = event_loop
+        .primary_monitor()
+        .or_else(|| event_loop.available_monitors().next())
+    else {
+        return attrs;
+    };
+
+    let scale = monitor.scale_factor();
+    let monitor_size = monitor.size();
+    let monitor_origin = monitor.position();
+
+    let window_width = ((width * scale).round() as i32).min(monitor_size.width as i32);
+    let window_height = ((height * scale).round() as i32).min(monitor_size.height as i32);
+
+    let position = freya::winit::dpi::PhysicalPosition::new(
+        monitor_origin.x + (monitor_size.width as i32 - window_width) / 2,
+        monitor_origin.y + (monitor_size.height as i32 - window_height) / 2,
+    );
+
+    attrs.with_position(position)
+}
+
 fn main_window_config(app: ModulaApp, start_maximized: bool) -> WindowConfig {
     let window_config = WindowConfig::new_app(app)
         .with_title(constants::WINDOW_TITLE)
@@ -352,7 +396,7 @@ fn main_window_config(app: ModulaApp, start_maximized: bool) -> WindowConfig {
         .with_icon(LaunchConfig::window_icon(include_bytes!(
             "../icons/128x128.png"
         )))
-        .with_size(1200., 800.)
+        .with_size(INITIAL_WINDOW_WIDTH, INITIAL_WINDOW_HEIGHT)
         .with_min_size(800., 600.)
         .with_transparency(false)
         .with_background(Color::BLACK)
@@ -371,21 +415,34 @@ fn main_window_config(app: ModulaApp, start_maximized: bool) -> WindowConfig {
     let window_config =
         window_config
             .with_decorations(true)
-            .with_window_attributes(move |attrs, _| {
+            .with_window_attributes(move |attrs, event_loop| {
                 use freya::winit::platform::macos::WindowAttributesExtMacOS;
-                attrs
+                let attrs = attrs
                     .with_title_hidden(true)
                     .with_titlebar_transparent(true)
                     .with_titlebar_buttons_hidden(true)
                     .with_fullsize_content_view(true)
                     .with_has_shadow(true)
-                    .with_maximized(start_maximized)
+                    .with_maximized(start_maximized);
+                center_on_primary_monitor(
+                    attrs,
+                    event_loop,
+                    INITIAL_WINDOW_WIDTH,
+                    INITIAL_WINDOW_HEIGHT,
+                )
             });
 
     #[cfg(not(target_os = "macos"))]
     let window_config = window_config
         .with_decorations(false)
-        .with_window_attributes(move |attrs, _| attrs.with_maximized(start_maximized));
+        .with_window_attributes(move |attrs, event_loop| {
+            center_on_primary_monitor(
+                attrs.with_maximized(start_maximized),
+                event_loop,
+                INITIAL_WINDOW_WIDTH,
+                INITIAL_WINDOW_HEIGHT,
+            )
+        });
 
     window_config
 }
