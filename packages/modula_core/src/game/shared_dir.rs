@@ -1480,10 +1480,18 @@ async fn sync_mods_folder(
 
     for (name, hash) in &on_disk {
         let relative = manifest::entry_path(ContentType::Mod.folder_name(), name);
+        // The manifest records what the launcher placed; the database decides
+        // whether this cluster still tracks it. A jar whose link is gone must
+        // be adopted again instead of staying invisible to the launcher, while
+        // a copy still claimed by a link of the same name (a replacement that
+        // has not landed yet) stays launcher-placed.
         let materialized = previous
             .entries
             .iter()
-            .any(|entry| entry.path == relative && entry.hash == *hash);
+            .any(|entry| entry.path == relative && entry.hash == *hash)
+            && linked
+                .iter()
+                .any(|link| link.hash == *hash || link.cluster_file_name == *name);
 
         if materialized {
             continue;
@@ -2937,6 +2945,7 @@ async fn import_manual_content_with(
         ContentType::Mod,
         &names_linked_here(&linked, ContentType::Mod),
         HashSet::new(),
+        &all_hashes_linked_here(&linked, ContentType::Mod),
         mods_manifest,
         discard_originals,
     )
@@ -2978,10 +2987,14 @@ async fn import_manual_content_with(
 
     for content_type in GLOBAL_TYPES {
         let dir = global_root.join(content_type.folder_name());
-        let (known, linked_hashes) = if own_packs {
+        let (known, linked_hashes, linked_all_hashes) = if own_packs {
             let mut names = names_linked_here(&linked, content_type);
             names.extend(ours_in_folder(content_type, &[], shared_packs.as_ref()));
-            (names, hashes_linked_here(&linked, content_type))
+            (
+                names,
+                hashes_linked_here(&linked, content_type),
+                all_hashes_linked_here(&linked, content_type),
+            )
         } else {
             match artifact_dao::list_global_artifacts(&services.db, content_type as i64, &sharing)
                 .await
@@ -2992,7 +3005,12 @@ async fn import_manual_content_with(
                         .filter(|row| row.enabled != 0)
                         .map(|row| row.hash.clone())
                         .collect();
-                    (rows.into_iter().map(|row| row.file_name).collect(), hashes)
+                    let all = rows.iter().map(|row| row.hash.clone()).collect();
+                    (
+                        rows.into_iter().map(|row| row.file_name).collect(),
+                        hashes,
+                        all,
+                    )
                 }
                 Err(err) => {
                     tracing::warn!(error = %err, "cannot list global content; skipping its import");
@@ -3008,6 +3026,7 @@ async fn import_manual_content_with(
             content_type,
             &known,
             linked_hashes,
+            &linked_all_hashes,
             global_manifest.as_ref(),
             discard_originals,
         )
@@ -3077,6 +3096,18 @@ fn hashes_linked_here(
         .collect()
 }
 
+fn all_hashes_linked_here(
+    linked: &[modula_content::packages::LinkedArtifactInfo],
+    content_type: ContentType,
+) -> HashSet<String> {
+    linked
+        .iter()
+        .filter(|link| link.content_type == content_type)
+        .map(|link| link.hash.clone())
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn import_from_dir(
     services: &LauncherServices,
     cluster: &Cluster,
@@ -3084,6 +3115,7 @@ async fn import_from_dir(
     content_type: ContentType,
     known: &HashSet<String>,
     mut linked_hashes: HashSet<String>,
+    linked_all_hashes: &HashSet<String>,
     manifest: Option<&MaterializedManifest>,
     discard_originals: bool,
 ) -> HashSet<String> {
@@ -3112,7 +3144,17 @@ async fn import_from_dir(
         }
 
         let relative = manifest::entry_path(content_type.folder_name(), name);
-        if manifest.is_some_and(|m| m.contains(&relative)) {
+        // Skip a file the manifest claims only while the database still backs
+        // it: entries written by another cluster stay off limits, but a stale
+        // entry for a file this cluster no longer links must be adopted.
+        if let Some((loaded, entry)) = manifest.and_then(|loaded| {
+            loaded
+                .entries
+                .iter()
+                .find(|entry| entry.path == relative)
+                .map(|entry| (loaded, entry))
+        }) && (loaded.cluster_id != cluster.id || linked_all_hashes.contains(&entry.hash))
+        {
             continue;
         }
         let mut hash = None;

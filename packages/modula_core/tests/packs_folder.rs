@@ -3,7 +3,9 @@
 use modula_common::domain::{ContentType, GameLoader};
 use modula_common::paths;
 use modula_content::packages::PackageStore;
-use modula_content::packages::store::manifest;
+use modula_content::packages::store::manifest::{
+    self, ManifestEntry, MaterializedManifest,
+};
 use modula_core::clusters::{
     ClusterKind, CreateClusterOptions, ExportMode, ModpackSource, create_modpack_instance,
     export_cluster, install_modpack_instance, prepare_modpack,
@@ -763,6 +765,77 @@ async fn custom_instances_can_use_the_shared_packs() {
         std::fs::read(packs.join("shared.zip")).unwrap(),
         pack("edited copy")
     );
+}
+
+#[tokio::test]
+async fn a_pack_manifest_without_database_links_re_adopts_the_pack() {
+    let _shared_dir = SHARED_DIR.lock().await;
+    let state = modula_core::dev::ephemeral_state().await.unwrap();
+    let global = state.settings.read().global_game_settings.clone();
+    let ctx = state.services.content();
+
+    let cluster = state
+        .clusters
+        .create(
+            &global,
+            CreateClusterOptions::new("Stale Packs", "1.21.1", GameLoader::Fabric),
+        )
+        .await
+        .unwrap();
+    state
+        .clusters
+        .set_dedicated_dir(cluster.id, true, false)
+        .await
+        .unwrap();
+    let cluster = state.clusters.get(cluster.id).await.unwrap();
+    let cluster_dir = cluster.dir().unwrap();
+    let packs = cluster_dir.join("resourcepacks");
+    std::fs::create_dir_all(&packs).unwrap();
+
+    let path = packs.join("helper.zip");
+    std::fs::write(&path, pack("helper")).unwrap();
+    let hash = modula_io::sha1_file(&path).await.unwrap();
+    manifest::save(
+        &cluster_dir,
+        manifest::MANIFEST_NAME,
+        &MaterializedManifest::new(
+            cluster.id,
+            vec![ManifestEntry {
+                path: "resourcepacks/helper.zip".into(),
+                hash,
+                stamp: None,
+            }],
+        ),
+    )
+    .await;
+
+    let links = || async {
+        let mut links: Vec<(String, bool)> =
+            PackageStore::list_linked_artifacts(cluster.id, &ctx)
+                .await
+                .unwrap()
+                .into_iter()
+                .filter(|link| link.content_type == ContentType::ResourcePack)
+                .map(|link| (link.cluster_file_name, link.enabled))
+                .collect();
+        links.sort();
+        links
+    };
+    assert!(links().await.is_empty());
+
+    materialize_content(
+        &state.services,
+        &state.bundles,
+        &cluster,
+        &cluster_dir,
+        false,
+        false,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(links().await, vec![("helper.zip".to_owned(), true)]);
+    assert_eq!(std::fs::read(&path).unwrap(), pack("helper"));
 }
 
 #[tokio::test]

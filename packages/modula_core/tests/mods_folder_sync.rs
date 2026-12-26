@@ -98,6 +98,74 @@ async fn hand_edits_to_the_mods_folder_reach_the_database() {
 }
 
 #[tokio::test]
+async fn a_manifest_whose_links_went_missing_re_adopts_the_jars() {
+    let _shared_dir = SHARED_DIR.lock().await;
+    let state = modula_core::dev::ephemeral_state().await.unwrap();
+    let global = state.settings.read().global_game_settings.clone();
+    let cluster = state
+        .clusters
+        .create(
+            &global,
+            CreateClusterOptions::new("Stale Manifest", "1.21.1", GameLoader::Fabric),
+        )
+        .await
+        .unwrap();
+
+    let cluster_dir = cluster.dir().unwrap();
+    let mods = cluster_dir.join("mods");
+    std::fs::create_dir_all(&mods).unwrap();
+    manifest::save(
+        &cluster_dir,
+        manifest::MODS_MANIFEST_NAME,
+        &MaterializedManifest::new(cluster.id, Vec::new()),
+    )
+    .await;
+    std::fs::write(mods.join("a.jar"), jar("one")).unwrap();
+    std::fs::write(mods.join("b.jar"), jar("two")).unwrap();
+    assert!(sync_cluster_mods(&state, cluster.id).await);
+
+    let ctx = state.services.content();
+    let links = || async {
+        let mut links: Vec<(String, bool)> = PackageStore::list_linked_artifacts(cluster.id, &ctx)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|link| (link.cluster_file_name, link.enabled))
+            .collect();
+        links.sort();
+        links
+    };
+    let expected = vec![("a.jar".to_owned(), true), ("b.jar".to_owned(), true)];
+    assert_eq!(links().await, expected);
+    assert_eq!(
+        manifest::load(&cluster_dir, manifest::MODS_MANIFEST_NAME)
+            .await
+            .unwrap()
+            .entries
+            .len(),
+        2
+    );
+
+    // Mirrors a cleanup that dropped the cluster's links while leaving the
+    // files and the manifest untouched.
+    sqlx::query("DELETE FROM cluster_artifacts WHERE cluster_id = ?")
+        .bind(cluster.id)
+        .execute(&state.services.db)
+        .await
+        .unwrap();
+    assert!(links().await.is_empty());
+
+    assert!(sync_cluster_mods(&state, cluster.id).await);
+    assert_eq!(links().await, expected);
+    assert!(mods.join("a.jar").exists());
+    assert!(mods.join("b.jar").exists());
+    assert!(
+        !sync_cluster_mods(&state, cluster.id).await,
+        "the repaired folder is left alone on the next pass"
+    );
+}
+
+#[tokio::test]
 async fn a_mod_removed_in_the_launcher_stays_removed_before_the_first_launch() {
     let _shared_dir = SHARED_DIR.lock().await;
     let state = modula_core::dev::ephemeral_state().await.unwrap();
