@@ -360,6 +360,7 @@ impl Command {
                 | Self::World(
                     WorldCommand::List { .. }
                         | WorldCommand::Open { .. }
+                        | WorldCommand::Backups { .. }
                         | WorldCommand::Datapack(DatapackCommand::List { .. })
                 )
                 | Self::Screenshot(ScreenshotCommand::List { .. } | ScreenshotCommand::Open { .. })

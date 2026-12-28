@@ -110,9 +110,10 @@ pub(crate) use queries::{
     UNCREATED_CLUSTER, bundle_plan, bundle_taken, pkg_key, shared_mod_keys, toggle_keys,
 };
 pub use queries::{
-    add_world_datapacks, delete_world, delete_world_datapack, invalidate_after_cli,
-    invalidate_world_contents, spawn_world_task, try_cluster_worlds, try_world_datapacks,
-    try_world_size, use_cluster_worlds, use_saves_folder_watch, use_world_datapacks,
+    add_world_datapacks, backup_world, delete_world, delete_world_backup, delete_world_datapack,
+    invalidate_after_cli, invalidate_world_contents, restore_world_backup, spawn_world_task,
+    try_cluster_backups, try_cluster_worlds, try_world_datapacks, try_world_size,
+    use_cluster_backups, use_cluster_worlds, use_saves_folder_watch, use_world_datapacks,
     use_world_size,
 };
 pub use queries::{external_launchers, use_external_launchers};

@@ -77,8 +77,9 @@ pub use modula_cluster::screenshots::{
     load_picked_image, load_screenshot,
 };
 pub use modula_cluster::worlds::{
-    DataPackInfo, LEVEL_DAT, PackIcon, WORLD_ICON, WorldInfo, WorldsError, add_world_datapacks,
-    delete_world, delete_world_datapack, list_cluster_worlds, list_world_datapacks, world_size,
+    DataPackInfo, LEVEL_DAT, PackIcon, WORLD_ICON, WorldBackupInfo, WorldInfo, WorldsError,
+    add_world_datapacks, backup_world, delete_world, delete_world_backup, delete_world_datapack,
+    list_cluster_worlds, list_world_backups, list_world_datapacks, restore_world_backup, world_size,
 };
 pub use modula_content::bundles::{
     ApplyBundleUpdatesResult, BUNDLE_APPLY_BUDGET, Bundle, BundleArchive, BundleError, BundleFile,

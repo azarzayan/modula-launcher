@@ -115,6 +115,22 @@ fn confirmation(command: &Command) -> Option<String> {
             world,
             yes: false,
         }) => Some(format!("Move the world {world} of {cluster} to the trash?")),
+        Command::World(WorldCommand::Restore {
+            cluster,
+            world,
+            file,
+            yes: false,
+        }) => Some(format!(
+            "Replace the world {world} of {cluster} with the backup {file}? Its current files move to the trash."
+        )),
+        Command::World(WorldCommand::DeleteBackup {
+            cluster,
+            world,
+            file,
+            yes: false,
+        }) => Some(format!(
+            "Move the backup {file} of {world} in {cluster} to the trash?"
+        )),
         Command::Logs(LogsCommand::Delete {
             cluster,
             file,

@@ -7,6 +7,11 @@ use crate::cluster::Cluster;
 use crate::error::ClusterResult;
 use crate::pack_meta::{parse_description, read_pack_meta, store_pack_icon};
 
+mod backups;
+pub use backups::{
+    WorldBackupInfo, backup_world, delete_world_backup, list_world_backups, restore_world_backup,
+};
+
 pub(crate) const SAVES_DIR: &str = "saves";
 const DATAPACKS_DIR: &str = "datapacks";
 pub const LEVEL_DAT: &str = "level.dat";
@@ -22,6 +27,10 @@ pub enum WorldsError {
     NotFound(String),
     #[error("failed to move to trash: {0}")]
     Trash(String),
+    #[error("backup '{0}' not found")]
+    BackupNotFound(String),
+    #[error("'{0}' is not a world backup")]
+    NotWorldBackup(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -105,7 +114,8 @@ pub fn list_cluster_worlds(cluster: &Cluster) -> ClusterResult<Vec<WorldInfo>> {
             continue;
         };
 
-        if !path.is_dir() {
+        // Hidden folders such as a half-finished restore staging dir are not worlds.
+        if name.starts_with('.') || !path.is_dir() {
             continue;
         }
 

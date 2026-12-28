@@ -64,9 +64,53 @@ pub enum WorldCommand {
         cluster: String,
         world: String,
     },
+    /// Save a zip backup of a world
+    Backup {
+        #[arg(skip)]
+        cluster: String,
+        world: String,
+    },
+    /// List a cluster's world backups
+    Backups {
+        #[arg(skip)]
+        cluster: String,
+        /// Only show backups of this world
+        world: Option<String>,
+    },
+    /// Replace a world with one of its backups
+    Restore {
+        #[arg(skip)]
+        cluster: String,
+        world: String,
+        /// Backup file name, or its timestamp without .zip
+        file: String,
+        /// Do not ask for confirmation
+        #[arg(short, long)]
+        yes: bool,
+    },
+    /// Move a world backup to the trash
+    #[command(name = "delete-backup", visible_alias = "backup-rm")]
+    DeleteBackup {
+        #[arg(skip)]
+        cluster: String,
+        world: String,
+        /// Backup file name, or its timestamp without .zip
+        file: String,
+        /// Do not ask for confirmation
+        #[arg(short, long)]
+        yes: bool,
+    },
     /// List, add or remove a world's data packs
     #[command(subcommand)]
     Datapack(DatapackCommand),
+}
+
+fn backup_file_name(file: &str) -> String {
+    if file.to_ascii_lowercase().ends_with(".zip") {
+        file.to_string()
+    } else {
+        format!("{file}.zip")
+    }
 }
 
 #[derive(Debug, Clone, Subcommand, Serialize, Deserialize)]
@@ -201,6 +245,85 @@ pub(super) async fn run(
             let world = world(&cluster, &name)?;
             modula_protocol::open::path(&world.path)?;
             out.line(format!("Opened {}", world.path.display()));
+            Ok(())
+        }
+        WorldCommand::Backup {
+            cluster,
+            world: name,
+        } => {
+            let cluster = find_cluster(state, &cluster).await?;
+            refuse_while_running(state, &cluster).await?;
+            let world = world(&cluster, &name)?;
+            let backup = modula_core::backup_world(&cluster, &world.folder_name).await?;
+            clusters_changed(state);
+            out.line(format!(
+                "Backed up {} to {} ({})",
+                bold(&backup.world),
+                backup.path.display(),
+                bytes(backup.size_bytes)
+            ));
+            Ok(())
+        }
+        WorldCommand::Backups {
+            cluster,
+            world: filter,
+        } => {
+            let cluster = find_cluster(state, &cluster).await?;
+            let backups = modula_core::list_world_backups(&cluster, filter.as_deref())?;
+            if backups.is_empty() {
+                match &filter {
+                    Some(world) => out.line(format!("{} has no backups of {world}", cluster.name)),
+                    None => out.line(format!("{} has no world backups", cluster.name)),
+                }
+                return Ok(());
+            }
+            let rows: Vec<Vec<String>> = backups
+                .iter()
+                .map(|backup| {
+                    vec![
+                        bold(&backup.file_name),
+                        backup.world.clone(),
+                        when(backup.created),
+                        bytes(backup.size_bytes),
+                    ]
+                })
+                .collect();
+            out.line(table(&["BACKUP", "WORLD", "CREATED", "SIZE"], &rows));
+            Ok(())
+        }
+        WorldCommand::Restore {
+            cluster,
+            world: name,
+            file,
+            ..
+        } => {
+            let cluster = find_cluster(state, &cluster).await?;
+            refuse_while_running(state, &cluster).await?;
+            let folder = match world(&cluster, &name) {
+                Ok(world) => world.folder_name,
+                Err(_) => name.clone(),
+            };
+            let file = backup_file_name(&file);
+            modula_core::restore_world_backup(&cluster, &folder, &file).await?;
+            clusters_changed(state);
+            out.line(format!("Restored {} from {}", bold(&folder), bold(&file)));
+            Ok(())
+        }
+        WorldCommand::DeleteBackup {
+            cluster,
+            world: name,
+            file,
+            ..
+        } => {
+            let cluster = find_cluster(state, &cluster).await?;
+            let folder = match world(&cluster, &name) {
+                Ok(world) => world.folder_name,
+                Err(_) => name.clone(),
+            };
+            let file = backup_file_name(&file);
+            modula_core::delete_world_backup(&cluster, &folder, &file)?;
+            clusters_changed(state);
+            out.line(format!("Moved backup {} to the trash", bold(&file)));
             Ok(())
         }
         WorldCommand::Datapack(DatapackCommand::List {

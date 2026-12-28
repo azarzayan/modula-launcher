@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use freya::prelude::spawn_in_window;
 use freya::query::{QueriesStorage, Query, QueryCapability, UseQuery, use_query};
 use notify::{Event, EventKind};
-use modula_core::{ClusterError, DataPackInfo, LEVEL_DAT, LauncherError, WORLD_ICON, WorldInfo};
+use modula_core::{
+    ClusterError, DataPackInfo, LEVEL_DAT, LauncherError, WORLD_ICON, WorldBackupInfo, WorldInfo,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ClusterWorldsKeys {
@@ -81,11 +83,42 @@ impl QueryCapability for WorldDataPacksQuery {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ClusterBackupsKeys {
+    pub cluster_id: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ClusterBackupsQuery;
+
+impl QueryCapability for ClusterBackupsQuery {
+    type Ok = Vec<WorldBackupInfo>;
+    type Err = LauncherError;
+    type Keys = ClusterBackupsKeys;
+
+    async fn run(&self, keys: &Self::Keys) -> Result<Self::Ok, Self::Err> {
+        let state = crate::launcher::state()?;
+        let cluster = state.clusters.get(keys.cluster_id).await?;
+        run_blocking(move || modula_core::list_world_backups(&cluster, None)).await
+    }
+}
+
 pub fn use_cluster_worlds(cluster_id: i64) -> UseQuery<ClusterWorldsQuery> {
     use_query(Query::new(
         ClusterWorldsKeys { cluster_id },
         ClusterWorldsQuery,
     ))
+}
+
+pub fn use_cluster_backups(cluster_id: i64) -> UseQuery<ClusterBackupsQuery> {
+    use_query(Query::new(
+        ClusterBackupsKeys { cluster_id },
+        ClusterBackupsQuery,
+    ))
+}
+
+pub fn try_cluster_backups(query: &UseQuery<ClusterBackupsQuery>) -> Option<Vec<WorldBackupInfo>> {
+    super::state::settled_or_loading(query)
 }
 
 pub fn use_world_size(cluster_id: i64, world: String) -> UseQuery<WorldSizeQuery> {
@@ -191,8 +224,48 @@ pub async fn invalidate_cluster_worlds() {
 /// a CLI command
 pub async fn invalidate_all_world_queries() {
     QueriesStorage::<ClusterWorldsQuery>::invalidate_all().await;
+    QueriesStorage::<ClusterBackupsQuery>::invalidate_all().await;
     QueriesStorage::<WorldDataPacksQuery>::invalidate_all().await;
     QueriesStorage::<WorldSizeQuery>::invalidate_all().await;
+}
+
+pub async fn backup_world(
+    cluster_id: i64,
+    world: String,
+) -> Result<WorldBackupInfo, LauncherError> {
+    let state = crate::launcher::state()?;
+    let cluster = state.clusters.get(cluster_id).await?;
+    let result = modula_core::backup_world(&cluster, &world).await;
+    QueriesStorage::<ClusterBackupsQuery>::invalidate_all().await;
+    Ok(result?)
+}
+
+pub async fn restore_world_backup(
+    cluster_id: i64,
+    world: String,
+    file_name: String,
+) -> Result<(), LauncherError> {
+    let state = crate::launcher::state()?;
+    let cluster = state.clusters.get(cluster_id).await?;
+    let result = modula_core::restore_world_backup(&cluster, &world, &file_name).await;
+    QueriesStorage::<ClusterWorldsQuery>::invalidate_all().await;
+    invalidate_world_contents(cluster_id, world).await;
+    Ok(result?)
+}
+
+pub async fn delete_world_backup(
+    cluster_id: i64,
+    world: String,
+    file_name: String,
+) -> Result<(), LauncherError> {
+    let state = crate::launcher::state()?;
+    let cluster = state.clusters.get(cluster_id).await?;
+    let result = run_blocking(move || {
+        modula_core::delete_world_backup(&cluster, &world, &file_name)
+    })
+    .await;
+    QueriesStorage::<ClusterBackupsQuery>::invalidate_all().await;
+    result
 }
 
 pub async fn delete_world_datapack(

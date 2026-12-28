@@ -4138,8 +4138,10 @@ dependencies = [
 name = "modula_cluster"
 version = "2.0.5"
 dependencies = [
+ "async_zip",
  "bytes 1.12.1",
  "chrono",
+ "futures-lite",
  "image",
  "modula_common",
  "modula_db",

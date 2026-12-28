@@ -21,8 +21,10 @@ modula_io.workspace = true
 
 tokio.workspace = true
 
+async_zip.workspace = true
 bytes.workspace = true
 chrono.workspace = true
+futures-lite.workspace = true
 image.workspace = true
 reqwest.workspace = true
 regex.workspace = true
