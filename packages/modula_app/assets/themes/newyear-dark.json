@@ -1,0 +1,17 @@
+{
+  "name": "Modula New Year Dark",
+  "radius_scale": 1.2,
+  "font": "Poppins",
+  "mono_font": "JetBrains Mono",
+  "colors": {
+    "light": false,
+    "page": "#070A1A",
+    "page_elevated": "#0B1026",
+    "card": "#101632",
+    "component": "#161D40",
+    "border": "#F3DFA62E",
+    "text": "#F7F2E4",
+    "text_secondary": "#A7AECF",
+    "accent": "#D23F5C"
+  }
+}

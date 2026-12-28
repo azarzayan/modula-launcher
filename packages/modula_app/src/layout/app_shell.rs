@@ -7,7 +7,8 @@ use crate::Route;
 use crate::components::Button;
 use crate::components::{
     ART_PREVIEW_EDGE, AppNavbar, CodeBlock, CrashDialog, DynamicArt, FileDropOverlay, Icon,
-    IconType, LeftDock, NoelAmbience, OverlayPopup, QuickActionModal, StarfieldBackground,
+    IconType, LeftDock, NewYearAmbience, NoelAmbience, OverlayPopup, QuickActionModal,
+    StarfieldBackground,
     accept_drop, copy_button, use_provide_create_instance_modal, use_provide_home_stack,
     use_provide_quick_action,
 };
@@ -355,13 +356,17 @@ impl Component for AppHomeBackground {
             )
         });
 
-        // While Modula Noel is on, its painted scene is the whole backdrop. It replaces the
-        // shader/starfield rather than sitting over them: Freya paints same-depth siblings in
-        // unordered layer slots, so an opaque shader sibling could otherwise cover the scene
-        let noel = dynamic_bg && theme::is_noel(&colors::active_theme().id);
-        let use_starfield = dynamic_bg && !noel && background == LauncherBackground::Starfield;
-        let use_god_rays = dynamic_bg && !noel && background == LauncherBackground::GodRays;
-        let active_shader_live = if !dynamic_bg || !moving || noel {
+        // While a painted seasonal theme (Modula Noel, Modula New Year) is on, its scene is the
+        // whole backdrop. It replaces the shader/starfield rather than sitting over them: Freya
+        // paints same-depth siblings in unordered layer slots, so an opaque shader sibling
+        // could otherwise cover the scene
+        let active_theme = colors::active_theme();
+        let noel = dynamic_bg && theme::is_noel(&active_theme.id);
+        let newyear = dynamic_bg && theme::is_newyear(&active_theme.id);
+        let painted = noel || newyear;
+        let use_starfield = dynamic_bg && !painted && background == LauncherBackground::Starfield;
+        let use_god_rays = dynamic_bg && !painted && background == LauncherBackground::GodRays;
+        let active_shader_live = if !dynamic_bg || !moving || painted {
             None
         } else {
             match background {
@@ -371,7 +376,7 @@ impl Component for AppHomeBackground {
                 LauncherBackground::Starfield => None,
             }
         };
-        let active_shader_static = if !dynamic_bg || moving || noel {
+        let active_shader_static = if !dynamic_bg || moving || painted {
             None
         } else {
             match background {
@@ -448,6 +453,13 @@ impl Component for AppHomeBackground {
             }))
             .maybe_child(noel.then(|| {
                 NoelAmbience {
+                    animated: moving,
+                    hero: hero_view,
+                }
+                .into_element()
+            }))
+            .maybe_child(newyear.then(|| {
+                NewYearAmbience {
                     animated: moving,
                     hero: hero_view,
                 }

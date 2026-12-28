@@ -297,7 +297,7 @@ mod tests {
         tokio::join!(first, second);
         assert_eq!(
             *saved.lock().unwrap(),
-            [crate::settings::DEFAULT_THEME, "system:minecraft-dark"]
+            [crate::settings::default_theme(), "system:minecraft-dark"]
         );
     }
 
@@ -316,7 +316,7 @@ mod tests {
             "the location has to survive whatever else is wrong with the file"
         );
         assert!(settings.log_debug);
-        assert_eq!(settings.theme, crate::settings::DEFAULT_THEME);
+        assert_eq!(settings.theme, crate::settings::default_theme());
         assert_eq!(settings.max_concurrent_requests, 25);
     }
 

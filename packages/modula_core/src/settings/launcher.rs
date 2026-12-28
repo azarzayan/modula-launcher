@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use chrono::{Local, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use modula_cluster::GameSettingsProfile;
@@ -91,11 +92,37 @@ pub struct ViewState {
     pub filters: BTreeMap<String, String>,
 }
 
-pub const CURRENT_SETTINGS_VERSION: u32 = 6;
+pub const CURRENT_SETTINGS_VERSION: u32 = 8;
 
-/// Theme new installs and fallbacks start on. Modula Noel is the seasonal default for
-/// this build; flip this back to "dark" in the first update after Christmas.
-pub const DEFAULT_THEME: &str = "noel-dark";
+/// Last local calendar day Modula New Year is the seasonal default. From the next day the
+/// launcher returns to Modula Obsidian (PolyGlass dark) as its default theme
+pub const NEWYEAR_DEFAULT_LAST_DAY: (i32, u32, u32) = (2027, 1, 3);
+
+/// Whether Modula New Year is still the seasonal default on the given local calendar day
+pub fn newyear_season_active_on(day: NaiveDate) -> bool {
+    let (year, month, day_of_month) = NEWYEAR_DEFAULT_LAST_DAY;
+    let last_day = NaiveDate::from_ymd_opt(year, month, day_of_month)
+        .expect("valid New Year last day");
+    day <= last_day
+}
+
+pub fn newyear_season_active() -> bool {
+    newyear_season_active_on(Local::now().date_naive())
+}
+
+/// Theme new installs and fallbacks start on for the given local calendar day: Modula New
+/// Year through 3 January 2027, Modula Obsidian afterwards
+pub fn default_theme_on(day: NaiveDate) -> &'static str {
+    if newyear_season_active_on(day) {
+        "newyear-dark"
+    } else {
+        "dark"
+    }
+}
+
+pub fn default_theme() -> &'static str {
+    default_theme_on(Local::now().date_naive())
+}
 
 const LEGACY_DEFAULT_MEM_MAX: u32 = 4096;
 
@@ -132,6 +159,10 @@ pub struct LauncherSettings {
     pub language: Option<String>,
     pub view_states: BTreeMap<String, ViewState>,
     pub seen_onboarding: bool,
+    /// Set while a profile follows the seasonal New Year default, so it can return to the
+    /// regular PolyGlass default (Modula Obsidian / Modula Daylight) once the season ends
+    #[serde(default)]
+    pub newyear_default_pending_revert: bool,
     pub skip_microsoft_java: bool,
     pub microsoft_java_migrated: bool,
     pub accepted_tos_version: u32,
@@ -165,6 +196,11 @@ impl LauncherSettings {
 impl LauncherSettings {
     /// Brings a file written by an older launcher up to the current defaults
     pub fn migrate(&mut self) {
+        self.migrate_on(Local::now().date_naive());
+    }
+
+    /// Date-injected migration so the seasonal default can be tested on any calendar day
+    pub fn migrate_on(&mut self, today: NaiveDate) {
         if self.settings_version < 2 {
             // Had no toggle so a saved `false` was never the user's choice
             // dedicated clusters plus one shared cluster may now run together
@@ -183,8 +219,8 @@ impl LauncherSettings {
             self.open_game_log_on_launch = false;
         }
         if self.settings_version < 6 {
-            // The Christmas build defaults to Modula Noel, so profiles still on the old
-            // default PolyGlass family follow the new default. Other themes are untouched
+            // The Christmas build defaulted to Modula Noel, so profiles still on the old
+            // default PolyGlass family followed that default. Other themes were untouched
             let theme = match self.theme.as_str() {
                 "dark" | "amoled" | "grey" => Some("noel-dark"),
                 "light" | "white" => Some("noel-light"),
@@ -194,6 +230,46 @@ impl LauncherSettings {
             if let Some(theme) = theme {
                 self.theme = theme.to_string();
             }
+        }
+        if self.settings_version < 7 {
+            // The New Year build defaults to Modula New Year, so profiles still on the
+            // default PolyGlass family or on the seasonal Noel default follow it. Other
+            // built-in styles (Minecraft) and custom themes are untouched
+            let theme = match self.theme.as_str() {
+                "dark" | "amoled" | "grey" | "noel-dark" => Some("newyear-dark"),
+                "light" | "white" | "noel-light" => Some("newyear-light"),
+                "system" | "system:dark" | "system:noel-dark" | "system:noel-light" => {
+                    Some("system:newyear-dark")
+                }
+                _ => None,
+            };
+            if let Some(theme) = theme {
+                self.theme = theme.to_string();
+            }
+        }
+        if self.settings_version < 8 {
+            // Remember profiles on the New Year family that came with the seasonal default
+            let follows_seasonal_default = matches!(
+                self.theme.as_str(),
+                "newyear-dark" | "newyear-light" | "system:newyear-dark"
+            );
+            if follows_seasonal_default {
+                self.newyear_default_pending_revert = true;
+            }
+        }
+        // New Year is only the seasonal default: once 3 January is over, profiles that came
+        // along with it go back to PolyGlass, Modula Obsidian (dark) or Modula Daylight
+        if self.newyear_default_pending_revert && !newyear_season_active_on(today) {
+            let theme = match self.theme.as_str() {
+                "newyear-dark" => Some("dark"),
+                "newyear-light" => Some("light"),
+                "system:newyear-dark" => Some("system:dark"),
+                _ => None,
+            };
+            if let Some(theme) = theme {
+                self.theme = theme.to_string();
+            }
+            self.newyear_default_pending_revert = false;
         }
         self.settings_version = CURRENT_SETTINGS_VERSION;
     }
@@ -208,6 +284,7 @@ impl LauncherSettings {
 
 impl Default for LauncherSettings {
     fn default() -> Self {
+        let today = Local::now().date_naive();
         Self {
             settings_version: CURRENT_SETTINGS_VERSION,
             log_debug: false,
@@ -229,11 +306,12 @@ impl Default for LauncherSettings {
             start_maximized: false,
             window_frame_fix: None,
             animations_enabled: true,
-            theme: DEFAULT_THEME.to_string(),
+            theme: default_theme_on(today).to_string(),
             accent_color: None,
             language: None,
             view_states: BTreeMap::new(),
             seen_onboarding: false,
+            newyear_default_pending_revert: newyear_season_active_on(today),
             skip_microsoft_java: false,
             microsoft_java_migrated: false,
             accepted_tos_version: 0,
@@ -317,35 +395,130 @@ mod tests {
         assert!(!legacy.open_game_log_on_launch);
     }
 
-    #[test]
-    fn christmas_update_moves_the_old_default_family_to_noel() {
-        assert_eq!(LauncherSettings::default().theme, DEFAULT_THEME);
+    fn day(year: i32, month: u32, day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(year, month, day).expect("valid test date")
+    }
 
-        for (old, expected) in [
-            ("dark", "noel-dark"),
-            ("amoled", "noel-dark"),
-            ("light", "noel-light"),
-            ("system", "system:noel-dark"),
-            ("system:dark", "system:noel-dark"),
-            ("minecraft-dark", "minecraft-dark"),
-            ("system:minecraft-dark", "system:minecraft-dark"),
-            ("ocean", "ocean"),
+    fn legacy(version: u32, theme: &str) -> LauncherSettings {
+        LauncherSettings {
+            settings_version: version,
+            theme: theme.into(),
+            newyear_default_pending_revert: false,
+            ..LauncherSettings::default()
+        }
+    }
+
+    #[test]
+    fn newyear_is_the_default_only_through_three_january_2027() {
+        assert_eq!(default_theme_on(day(2026, 12, 28)), "newyear-dark");
+        assert_eq!(default_theme_on(day(2027, 1, 3)), "newyear-dark");
+        assert_eq!(default_theme_on(day(2027, 1, 4)), "dark");
+        assert_eq!(default_theme_on(day(2027, 6, 1)), "dark");
+        assert!(newyear_season_active_on(day(2027, 1, 3)));
+        assert!(!newyear_season_active_on(day(2027, 1, 4)));
+
+        // A fresh profile created during the season follows the seasonal default and is
+        // marked to come back to PolyGlass once the season ends
+        let in_season: LauncherSettings =
+            serde_json::from_str("{}").expect("fresh settings during the season");
+        assert_eq!(
+            in_season.theme,
+            default_theme_on(Local::now().date_naive())
+        );
+        let old_file: LauncherSettings = serde_json::from_str(r#"{"theme":"minecraft-dark"}"#)
+            .expect("old settings file");
+        assert!(
+            !old_file.newyear_default_pending_revert,
+            "a file written before the flag existed must not be marked as pending"
+        );
+    }
+
+    #[test]
+    fn new_year_update_moves_the_old_default_and_noel_families_to_newyear() {
+        let season_day = day(2026, 12, 28);
+
+        // Profiles written by the Christmas build (v6) or earlier follow the New Year default
+        // when they were on the default PolyGlass or Noel families.
+        for (version, old, expected, pending) in [
+            (5, "dark", "newyear-dark", true),
+            (5, "amoled", "newyear-dark", true),
+            (5, "light", "newyear-light", true),
+            (5, "system", "system:newyear-dark", true),
+            (5, "system:dark", "system:newyear-dark", true),
+            (6, "noel-dark", "newyear-dark", true),
+            (6, "noel-light", "newyear-light", true),
+            (6, "system:noel-dark", "system:newyear-dark", true),
+            (6, "dark", "newyear-dark", true),
+            (6, "light", "newyear-light", true),
+            (6, "minecraft-dark", "minecraft-dark", false),
+            (6, "system:minecraft-dark", "system:minecraft-dark", false),
+            (6, "ocean", "ocean", false),
+            (6, "system:ocean", "system:ocean", false),
+            // Profiles already on the New Year build stay on it while the season runs
+            (7, "newyear-dark", "newyear-dark", true),
+            (7, "newyear-light", "newyear-light", true),
+            (7, "system:newyear-dark", "system:newyear-dark", true),
+            (7, "dark", "dark", false),
+            (7, "ocean", "ocean", false),
         ] {
-            let mut legacy = LauncherSettings {
-                settings_version: 5,
-                theme: old.into(),
+            let mut profile = legacy(version, old);
+            profile.migrate_on(season_day);
+            assert_eq!(profile.theme, expected, "migrating v{version} theme {old}");
+            assert_eq!(
+                profile.newyear_default_pending_revert, pending,
+                "pending revert for v{version} theme {old}"
+            );
+            assert_eq!(profile.settings_version, CURRENT_SETTINGS_VERSION);
+        }
+    }
+
+    #[test]
+    fn after_new_year_season_the_seasonal_default_returns_to_modula_obsidian() {
+        let after = day(2027, 1, 4);
+
+        // Profiles that came along with the New Year default return to PolyGlass: Modula
+        // Obsidian for dark, Modula Daylight for light, system dark for the system pair
+        for (from, expected) in [
+            ("newyear-dark", "dark"),
+            ("newyear-light", "light"),
+            ("system:newyear-dark", "system:dark"),
+        ] {
+            let mut profile = LauncherSettings {
+                settings_version: CURRENT_SETTINGS_VERSION,
+                theme: from.into(),
+                newyear_default_pending_revert: true,
                 ..LauncherSettings::default()
             };
-            legacy.migrate();
-            assert_eq!(legacy.theme, expected, "migrating theme {old}");
+            profile.migrate_on(after);
+            assert_eq!(profile.theme, expected, "reverting {from}");
+            assert!(!profile.newyear_default_pending_revert);
+            // Later launches keep the returned theme
+            profile.migrate_on(day(2027, 2, 1));
+            assert_eq!(profile.theme, expected, "after reverting {from}");
         }
 
-        // Profiles already on the current version keep whatever they chose
-        let mut current = LauncherSettings {
-            theme: "dark".into(),
-            ..LauncherSettings::default()
-        };
-        current.migrate();
-        assert_eq!(current.theme, "dark");
+        // A New Year theme picked by hand is not touched by the seasonal revert
+        let mut chosen = legacy(CURRENT_SETTINGS_VERSION, "newyear-dark");
+        chosen.migrate_on(after);
+        assert_eq!(chosen.theme, "newyear-dark");
+
+        // Profiles from older builds first opened after the season land directly on the
+        // regular PolyGlass default instead of being parked on New Year
+        for (version, old, expected) in [
+            (5, "dark", "dark"),
+            (5, "light", "light"),
+            (5, "system", "system:dark"),
+            (6, "noel-dark", "dark"),
+            (6, "noel-light", "light"),
+            (6, "system:noel-dark", "system:dark"),
+            (6, "dark", "dark"),
+            (6, "minecraft-dark", "minecraft-dark"),
+            (6, "ocean", "ocean"),
+        ] {
+            let mut profile = legacy(version, old);
+            profile.migrate_on(after);
+            assert_eq!(profile.theme, expected, "late migration of v{version} {old}");
+            assert!(!profile.newyear_default_pending_revert);
+        }
     }
 }

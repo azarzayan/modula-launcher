@@ -10,14 +10,14 @@ use modula_core::settings::LauncherBackground;
 use super::appearance::ThemeFileMenu;
 use crate::AppAssets;
 use crate::components::{
-    Icon, IconType, StarfieldBackground, noel_preview_fill, open_menu_at,
+    Icon, IconType, StarfieldBackground, newyear_preview_fill, noel_preview_fill, open_menu_at,
 };
 use crate::hooks::{Actions, use_dispatch};
 use crate::i18n::t;
 use crate::layout::{GOD_RAYS_SHADER, make_god_rays_shader};
 use crate::theme::{
-    Theme, colors, counterpart, family_name, is_noel, light_variant, resolve_theme, rounded,
-    rounded_px, system_pair, system_theme_id, text_size, themes,
+    Theme, colors, counterpart, family_name, is_newyear, is_noel, light_variant, resolve_theme,
+    rounded, rounded_px, system_pair, system_theme_id, text_size, themes,
 };
 use crate::ui::border_all_color;
 
@@ -858,6 +858,8 @@ impl Component for StyleCard {
             t("modula.onboarding.preferences.style.custom")
         } else if pixel {
             t("modula.onboarding.preferences.style.minecraft")
+        } else if is_newyear(&theme.id) {
+            t("modula.onboarding.preferences.style.newyear")
         } else if is_noel(&theme.id) {
             t("modula.onboarding.preferences.style.noel")
         } else {
@@ -1105,12 +1107,14 @@ fn miniature(theme: &Theme, pixel: bool, dense: bool) -> Element {
         .content(Content::Flex)
         .padding(if dense { 10. } else { 12. })
         .spacing(if dense { 6. } else { 8. })
-        .background(if is_noel(&theme.id) {
+        .background(if is_newyear(&theme.id) || is_noel(&theme.id) {
             let page = palette.page.0;
-            Fill::from(noel_preview_fill(
-                palette.light,
-                (page.r(), page.g(), page.b()),
-            ))
+            let page = (page.r(), page.g(), page.b());
+            if is_newyear(&theme.id) {
+                Fill::from(newyear_preview_fill(palette.light, page))
+            } else {
+                Fill::from(noel_preview_fill(palette.light, page))
+            }
         } else {
             Fill::from(palette.page.0)
         })

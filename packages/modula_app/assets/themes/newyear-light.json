@@ -1,0 +1,17 @@
+{
+  "name": "Modula New Year Light",
+  "radius_scale": 1.2,
+  "font": "Poppins",
+  "mono_font": "JetBrains Mono",
+  "colors": {
+    "light": true,
+    "page": "#F5F1E8",
+    "page_elevated": "#FBF8F1",
+    "card": "#FFFDF8",
+    "component": "#EAE4D6",
+    "border": "#3B2E4A26",
+    "text": "#1B1830",
+    "text_secondary": "#625D7A",
+    "accent": "#BA3050"
+  }
+}

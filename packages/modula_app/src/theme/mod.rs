@@ -25,13 +25,15 @@ const PIXEL_BOOST_MAX: f32 = 2.5;
 const PIXEL_BOOST_END: f32 = 17.;
 const PIXEL_BOOST_RANGE: f32 = 8.;
 
-const BUILTIN_THEMES: [&str; 6] = [
+const BUILTIN_THEMES: [&str; 8] = [
     "dark",
     "light",
     "minecraft-dark",
     "minecraft-light",
     "noel-dark",
     "noel-light",
+    "newyear-dark",
+    "newyear-light",
 ];
 
 thread_local! {
@@ -138,13 +140,23 @@ pub fn is_noel(id: &str) -> bool {
     )
 }
 
+/// The built-in New Year pair, which gets the fireworks harbour painted behind the launcher
+pub fn is_newyear(id: &str) -> bool {
+    matches!(
+        id.strip_prefix(SYSTEM_THEME)
+            .and_then(|rest| rest.strip_prefix(':'))
+            .unwrap_or(id),
+        "newyear-dark" | "newyear-light"
+    )
+}
+
 pub fn light_variant(dark: &str) -> Option<String> {
     counterpart(dark).filter(|_| !resolve_theme(dark).colors.light)
 }
 
 pub fn system_pair(id: &str) -> Option<(String, String)> {
     let dark = match id {
-        SYSTEM_THEME => modula_core::settings::DEFAULT_THEME,
+        SYSTEM_THEME => modula_core::settings::default_theme(),
         id => id.strip_prefix(SYSTEM_THEME)?.strip_prefix(':')?,
     };
     Some((dark.to_string(), light_variant(dark)?))
@@ -185,7 +197,7 @@ pub fn resolve_theme(id: &str) -> Rc<Theme> {
             .or_else(|| {
                 themes
                     .iter()
-                    .find(|theme| theme.id == modula_core::settings::DEFAULT_THEME)
+                    .find(|theme| theme.id == modula_core::settings::default_theme())
             })
             .unwrap_or(&themes[0])
             .clone()
@@ -745,6 +757,40 @@ mod tests {
     }
 
     #[test]
+    fn newyear_ships_as_a_builtin_dark_light_pair() {
+        let dark = resolve_theme("newyear-dark");
+        let light = resolve_theme("newyear-light");
+        assert!(dark.is_builtin() && light.is_builtin());
+        assert_eq!(dark.name, "Modula New Year Dark");
+        assert_eq!(light.name, "Modula New Year Light");
+        assert!(!dark.colors.light && light.colors.light);
+        assert_eq!(family_name(&dark.name), "Modula New Year");
+        assert_eq!(counterpart("newyear-dark").as_deref(), Some("newyear-light"));
+        assert_eq!(counterpart("newyear-light").as_deref(), Some("newyear-dark"));
+        assert_eq!(
+            system_pair(&system_theme_id("newyear-dark")),
+            Some(("newyear-dark".to_string(), "newyear-light".to_string()))
+        );
+        let family: Vec<_> = family_variants("newyear-light")
+            .iter()
+            .map(|t| t.id.clone())
+            .collect();
+        assert_eq!(family, ["newyear-dark", "newyear-light"]);
+        assert!(
+            is_newyear("newyear-dark")
+                && is_newyear("newyear-light")
+                && is_newyear("system:newyear-dark")
+        );
+        assert!(!is_newyear("dark") && !is_newyear("noel-dark") && !is_noel("newyear-dark"));
+        // The New Year pair keeps the default fonts and rounds its corners a step further
+        assert_eq!(dark.font, DEFAULT_FONT);
+        assert_eq!(light.mono_font, MONO_FONT);
+        assert!(dark.pixel_font_size.is_none() && light.pixel_font_size.is_none());
+        assert_eq!(dark.radius_scale, 1.2);
+        assert_eq!(light.radius_scale, 1.2);
+    }
+
+    #[test]
     fn builtin_style_families_all_have_a_light_counterpart() {
         let mut families: Vec<_> = themes()
             .into_iter()
@@ -760,6 +806,7 @@ mod tests {
                     "minecraft-dark".to_string(),
                     Some("minecraft-light".to_string())
                 ),
+                ("newyear-dark".to_string(), Some("newyear-light".to_string())),
                 ("noel-dark".to_string(), Some("noel-light".to_string())),
             ]
         );
